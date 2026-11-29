@@ -1,0 +1,130 @@
+namespace Yad.Core;
+
+/// <summary>
+/// DualSense HID report layout (public knowledge, see the Linux hid-playstation driver).
+/// Input: USB report 0x01 (64 bytes), Bluetooth report 0x31 (78 bytes, one extra header byte).
+/// Output: USB report 0x02 (48 bytes), Bluetooth report 0x31 (78 bytes + CRC32).
+/// </summary>
+public static class DualSenseProtocol
+{
+    public const int VendorSony = 0x054C;
+    public static readonly int[] ProductIds = { 0x0CE6 /* DualSense */, 0x0DF2 /* DualSense Edge */ };
+
+    public static bool TryParse(ReadOnlySpan<byte> r, ConnectionKind kind, ref PadState s)
+    {
+        if (r.Length < 10) return false;
+
+        // Bluetooth before the full mode is enabled: short report 0x01.
+        if (kind == ConnectionKind.Bluetooth && r[0] == 0x01)
+        {
+            s.LX = r[1]; s.LY = r[2]; s.RX = r[3]; s.RY = r[4];
+            ParseButtons(r[5], r[6], r[7], ref s);
+            s.L2 = r[8]; s.R2 = r[9];
+            return true;
+        }
+
+        int o;
+        if (kind == ConnectionKind.Usb && r[0] == 0x01 && r.Length >= 64) o = 1;
+        else if (kind == ConnectionKind.Bluetooth && r[0] == 0x31 && r.Length >= 78) o = 2;
+        else return false;
+
+        s.LX = r[o + 0]; s.LY = r[o + 1]; s.RX = r[o + 2]; s.RY = r[o + 3];
+        s.L2 = r[o + 4]; s.R2 = r[o + 5];
+        ParseButtons(r[o + 7], r[o + 8], r[o + 9], ref s);
+
+        byte status = r[o + 52];
+        int level = status & 0x0F;
+        int charge = status >> 4;            // 0 discharging, 1 charging, 2 full
+        s.Charging = charge == 1;
+        s.BatteryPercent = charge == 2 ? 100 : Math.Min(level * 10 + 5, 100);
+        return true;
+    }
+
+    private static void ParseButtons(byte b0, byte b1, byte b2, ref PadState s)
+    {
+        int d = b0 & 0x0F;
+        s.DPad = d <= 7 ? (DPad)d : DPad.None;
+        s.Square = (b0 & 0x10) != 0;
+        s.Cross = (b0 & 0x20) != 0;
+        s.Circle = (b0 & 0x40) != 0;
+        s.Triangle = (b0 & 0x80) != 0;
+        s.L1 = (b1 & 0x01) != 0;
+        s.R1 = (b1 & 0x02) != 0;
+        s.Create = (b1 & 0x10) != 0;
+        s.Options = (b1 & 0x20) != 0;
+        s.L3 = (b1 & 0x40) != 0;
+        s.R3 = (b1 & 0x80) != 0;
+        s.PS = (b2 & 0x01) != 0;
+        s.Touchpad = (b2 & 0x02) != 0;
+        s.Mute = (b2 & 0x04) != 0;
+    }
+
+    /// <summary>Builds an output report with rumble, lightbar and player LED.</summary>
+    public static byte[] BuildOutput(ConnectionKind kind, byte leftMotor, byte rightMotor,
+        byte red, byte green, byte blue, bool firstReport, ref byte btSequence)
+    {
+        byte[] buf;
+        int c;
+        if (kind == ConnectionKind.Bluetooth)
+        {
+            buf = new byte[78];
+            buf[0] = 0x31;
+            buf[1] = (byte)(btSequence << 4);
+            btSequence = (byte)((btSequence + 1) & 0x0F);
+            buf[2] = 0x10;
+            c = 3;
+        }
+        else
+        {
+            buf = new byte[48];
+            buf[0] = 0x02;
+            c = 1;
+        }
+
+        buf[c + 0] = 0x03;               // valid_flag0: compatible vibration + haptics select
+        buf[c + 1] = 0x04 | 0x10;        // valid_flag1: lightbar + player LEDs
+        buf[c + 2] = rightMotor;         // small / high-frequency motor
+        buf[c + 3] = leftMotor;          // large / low-frequency motor
+        if (firstReport)
+        {
+            buf[c + 38] = 0x02;          // valid_flag2: lightbar setup
+            buf[c + 41] = 0x02;          // fade out the default blue light
+        }
+        buf[c + 43] = 0x04;              // player 1: middle LED
+        buf[c + 44] = red;
+        buf[c + 45] = green;
+        buf[c + 46] = blue;
+
+        if (kind == ConnectionKind.Bluetooth)
+        {
+            uint crc = Crc32.Compute(0xA2, buf.AsSpan(0, 74));
+            BitConverter.TryWriteBytes(buf.AsSpan(74, 4), crc); // little-endian on Windows
+        }
+        return buf;
+    }
+}
+
+public static class Crc32
+{
+    private static readonly uint[] Table = BuildTable();
+
+    private static uint[] BuildTable()
+    {
+        var t = new uint[256];
+        for (uint i = 0; i < 256; i++)
+        {
+            uint c = i;
+            for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }
+
+    public static uint Compute(byte seed, ReadOnlySpan<byte> data)
+    {
+        uint crc = 0xFFFFFFFF;
+        crc = Table[(crc ^ seed) & 0xFF] ^ (crc >> 8);
+        foreach (byte b in data) crc = Table[(crc ^ b) & 0xFF] ^ (crc >> 8);
+        return ~crc;
+    }
+}

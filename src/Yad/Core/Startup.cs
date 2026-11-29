@@ -1,0 +1,37 @@
+using Microsoft.Win32;
+
+namespace Yad.Core;
+
+/// <summary>"Start with Windows": the HKCU Run entry, launching Yad hidden in the tray.</summary>
+public static class Startup
+{
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string ValueName = "Yad";
+    public const string TrayArg = "--tray";
+
+    private static string Command => $"\"{Environment.ProcessPath}\" {TrayArg}";
+
+    public static bool IsEnabled
+    {
+        get
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+                return key?.GetValue(ValueName) is string;
+            }
+            catch { return false; }
+        }
+    }
+
+    public static void SetEnabled(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (enabled) key.SetValue(ValueName, Command);
+            else key.DeleteValue(ValueName, throwOnMissingValue: false);
+        }
+        catch { }
+    }
+}

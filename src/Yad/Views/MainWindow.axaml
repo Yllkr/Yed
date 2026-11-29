@@ -1,0 +1,233 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:Yad.Views"
+        x:Class="Yad.Views.MainWindow"
+        Title="يد"
+        Width="1080" Height="660" MinWidth="880" MinHeight="560"
+        FlowDirection="RightToLeft"
+        FontFamily="Segoe UI"
+        Background="#0B0C11">
+  <Window.Styles>
+    <!-- Surfaces -->
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="#14161E" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="18" />
+      <Setter Property="BorderBrush" Value="#1F2230" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.chip">
+      <Setter Property="Background" Value="#171A23" />
+      <Setter Property="BorderBrush" Value="#232736" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="12,6" />
+    </Style>
+
+    <!-- Text -->
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="#E8EAF3" />
+    </Style>
+    <Style Selector="TextBlock.h">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#F4F5FA" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="#8A90A8" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- Segmented mode picker -->
+    <Style Selector="ToggleButton.seg">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Padding" Value="6,9" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#A3A9C2" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.seg:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1E2130" />
+      <Setter Property="Foreground" Value="#E8EAF3" />
+    </Style>
+    <Style Selector="ToggleButton.seg:checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#7C3AED" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="ToggleButton.seg:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#8B4DF5" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <!-- Buttons -->
+    <Style Selector="Button.soft">
+      <Setter Property="Background" Value="#1C1F2B" />
+      <Setter Property="Foreground" Value="#E8EAF3" />
+      <Setter Property="BorderBrush" Value="#2A2E40" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.soft:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#252939" />
+      <Setter Property="BorderBrush" Value="#3A3F56" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.add">
+      <Setter Property="Background" Value="#7C3AED" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,9" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.add:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#8B4DF5" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.add:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1C1F2B" />
+      <Setter Property="Foreground" Value="#6B7190" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="#1C1F2B" />
+      <Setter Property="BorderBrush" Value="#2A2E40" />
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector="ComboBox:pointerover /template/ Border#Background">
+      <Setter Property="Background" Value="#252939" />
+      <Setter Property="BorderBrush" Value="#3A3F56" />
+    </Style>
+    <Style Selector="Button.swatch">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="#2A2E40" />
+    </Style>
+    <Style Selector="Button.swatch.selected">
+      <Setter Property="BorderBrush" Value="#FFFFFF" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,*" Margin="24,20,24,24">
+
+    <!-- Header -->
+    <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,18">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Border Width="40" Height="40" CornerRadius="12" Background="#7C3AED">
+          <Canvas Width="40" Height="40" FlowDirection="LeftToRight">
+            <Ellipse Canvas.Left="9" Canvas.Top="15" Width="10" Height="10" Fill="White" />
+            <Ellipse Canvas.Left="21" Canvas.Top="15" Width="10" Height="10" Fill="White" />
+          </Canvas>
+        </Border>
+        <StackPanel VerticalAlignment="Center" Spacing="1">
+          <TextBlock Text="يد" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF" />
+          <TextBlock Classes="muted" Text="يد بلايستيشن في ألعاب الكمبيوتر" />
+        </StackPanel>
+      </StackPanel>
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Border Classes="chip">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Ellipse x:Name="ConnDot" Width="8" Height="8" Fill="#5B6078" VerticalAlignment="Center" />
+            <TextBlock x:Name="ConnText" FontSize="13" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+        <Border x:Name="BatteryChip" Classes="chip">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ProgressBar x:Name="BatteryBar" Minimum="0" Maximum="100" Width="44" MinWidth="44" Height="6" MinHeight="6"
+                         CornerRadius="3" VerticalAlignment="Center" Foreground="#34D399" Background="#262A38" />
+            <TextBlock x:Name="BatteryText" FontSize="13" Text="--" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+
+    <Grid Grid.Row="1" ColumnDefinitions="380,*">
+
+      <!-- Settings column (right side in Arabic layout) -->
+      <ScrollViewer Grid.Column="0" Padding="0,0,0,0">
+        <StackPanel Spacing="12" Margin="0,0,0,2">
+
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Classes="h" Text="اللعبة تشوف يد" />
+              <Border Background="#0E1017" CornerRadius="12" Padding="4" BorderBrush="#1F2230" BorderThickness="1">
+                <UniformGrid Columns="3">
+                  <ToggleButton x:Name="ModePs" Classes="seg" Content="بلايستيشن" />
+                  <ToggleButton x:Name="ModeXbox" Classes="seg" Content="Xbox" />
+                  <ToggleButton x:Name="ModeNative" Classes="seg" Content="الأصلية" />
+                </UniformGrid>
+              </Border>
+              <TextBlock x:Name="ModeHint" Classes="muted" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="3">
+                <TextBlock Classes="h" Text="ألعاب لها وضع خاص" />
+                <TextBlock Classes="muted" Text="يد يحوّل لوضع اللعبة أول ما تشتغل، ويرجع لما تسكّرها." />
+              </StackPanel>
+              <StackPanel x:Name="GameList" Spacing="6" />
+              <Button x:Name="AddGameButton" Classes="add" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="h" Text="لون اللمبة" />
+                <StackPanel x:Name="Swatches" Orientation="Horizontal" />
+              </StackPanel>
+              <Border Height="1" Background="#1F2230" />
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Classes="h" Text="يشتغل مع الويندوز" />
+                  <TextBlock Classes="muted" Text="ويقعد جنب الساعة إذا سكّرت النافذة" />
+                </StackPanel>
+                <ToggleSwitch x:Name="StartupSwitch" Grid.Column="1" OnContent="" OffContent="" VerticalAlignment="Center" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Live controller -->
+      <Border Grid.Column="1" Classes="card" Margin="16,0,0,0" Padding="24">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Border x:Name="WarnBanner" IsVisible="False" Background="#2A2111" BorderBrush="#4A3815" BorderThickness="1"
+                  CornerRadius="12" Padding="14,10" Margin="0,0,0,12">
+            <Grid ColumnDefinitions="Auto,*">
+              <Border Width="20" Height="20" CornerRadius="10" Background="#F2B54A" VerticalAlignment="Top" Margin="0,1,0,0">
+                <TextBlock Text="!" FontWeight="Bold" FontSize="13" Foreground="#2A2111"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <TextBlock x:Name="WarnText" Grid.Column="1" Margin="10,0,0,0" FontSize="13" Foreground="#F6CF7E" TextWrapping="Wrap" />
+            </Grid>
+          </Border>
+
+          <v:ControllerView x:Name="Pad" Grid.Row="1" FlowDirection="LeftToRight" Margin="0,8" />
+
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+            <Border Classes="chip" Background="#1D1630" BorderBrush="#3B2A66" HorizontalAlignment="Left">
+              <TextBlock x:Name="ModeText" FontSize="13" Foreground="#D9C8FF" />
+            </Border>
+            <Button x:Name="RumbleButton" Grid.Column="1" Classes="soft" Content="جرّب الاهتزاز" />
+          </Grid>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>
