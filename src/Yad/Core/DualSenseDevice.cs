@@ -106,13 +106,25 @@ public sealed class DualSenseDevice : IDisposable
         SendOutput();
     }
 
+    // Adaptive trigger blocks (11 bytes). Null means Yed leaves the triggers alone (a game may own them).
+    private byte[]? _trigL, _trigR;
+
+    /// <summary>Sets both adaptive trigger effects; null releases control of the triggers.</summary>
+    public void SetTriggerEffects(byte[]? left, byte[]? right)
+    {
+        _trigL = left; _trigR = right;
+        SendOutput();
+    }
+
+    private static readonly byte[] TriggerOff = { 0x05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
     public void SendOutput()
     {
         lock (_outLock)
         {
             try
             {
-                var report = DualSenseProtocol.BuildOutput(Connection, _left, _right, _r, _g, _b, !_sentFirst, ref _btSeq);
+                var report = DualSenseProtocol.BuildOutput(Connection, _left, _right, _r, _g, _b, !_sentFirst, ref _btSeq, _trigL, _trigR);
                 _stream.Write(report);
                 _sentFirst = true;
             }
@@ -123,8 +135,17 @@ public sealed class DualSenseDevice : IDisposable
     public void Dispose()
     {
         _running = false;
-        // Stop rumble, but don't write to an entry that never answered (it may block).
-        if (_gotInput.IsSet) { try { _left = _right = 0; SendOutput(); } catch { } }
+        // Stop rumble and leave the triggers free, but don't write to an entry that never answered (it may block).
+        if (_gotInput.IsSet)
+        {
+            try
+            {
+                _left = _right = 0;
+                if (_trigL != null || _trigR != null) { _trigL = TriggerOff; _trigR = TriggerOff; }
+                SendOutput();
+            }
+            catch { }
+        }
         try { _stream.Dispose(); } catch { }
     }
 }

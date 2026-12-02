@@ -77,9 +77,13 @@ public static class DualSenseProtocol
         s.Mute = (b2 & 0x04) != 0;
     }
 
-    /// <summary>Builds an output report with rumble, lightbar and player LED.</summary>
+    /// <summary>
+    /// Builds an output report with rumble, lightbar and player LED, plus the adaptive
+    /// trigger effects when given (11 bytes each: right at c+10, left at c+21).
+    /// </summary>
     public static byte[] BuildOutput(ConnectionKind kind, byte leftMotor, byte rightMotor,
-        byte red, byte green, byte blue, bool firstReport, ref byte btSequence)
+        byte red, byte green, byte blue, bool firstReport, ref byte btSequence,
+        byte[]? leftTrigger = null, byte[]? rightTrigger = null)
     {
         byte[] buf;
         int c;
@@ -103,6 +107,16 @@ public static class DualSenseProtocol
         buf[c + 1] = 0x04 | 0x10;        // valid_flag1: lightbar + player LEDs
         buf[c + 2] = rightMotor;         // small / high-frequency motor
         buf[c + 3] = leftMotor;          // large / low-frequency motor
+        if (rightTrigger is { Length: 11 })
+        {
+            buf[c + 0] |= 0x04;          // valid_flag0: right trigger effect
+            rightTrigger.CopyTo(buf, c + 10);
+        }
+        if (leftTrigger is { Length: 11 })
+        {
+            buf[c + 0] |= 0x08;          // valid_flag0: left trigger effect
+            leftTrigger.CopyTo(buf, c + 21);
+        }
         if (firstReport)
         {
             buf[c + 38] = 0x02;          // valid_flag2: lightbar setup

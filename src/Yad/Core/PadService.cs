@@ -195,8 +195,34 @@ public sealed class PadService : IDisposable
             Shaper s;
             lock (Settings) s = new Shaper(p.Tuning, Calibration);
             _shaper = s;
+            ApplyTriggerEffects();
         }
         SaveSoon();
+    }
+
+    // ---- Adaptive triggers ----
+
+    private bool _triggersOwned;
+
+    /// <summary>
+    /// Sends the effective profile's trigger effects to the pad. With both Off in Native mode,
+    /// Yed resets them once and then leaves the triggers to the game.
+    /// </summary>
+    public void ApplyTriggerEffects()
+    {
+        var dev = _device;
+        if (dev == null) return;
+        TriggerEffect l, r;
+        lock (Settings) { var t = EffectiveProfile.Tuning; l = t.L2Effect.Clone(); r = t.R2Effect.Clone(); }
+        bool any = l.Kind != TriggerEffectKind.Off || r.Kind != TriggerEffectKind.Off;
+        if (!any && _activeMode == OutputMode.Native)
+        {
+            if (_triggersOwned) { dev.SetTriggerEffects(l.Encode(), r.Encode()); dev.SetTriggerEffects(null, null); }
+            _triggersOwned = false;
+            return;
+        }
+        dev.SetTriggerEffects(l.Encode(), r.Encode());
+        _triggersOwned = true;
     }
 
     private void SaveSoon()
@@ -261,6 +287,7 @@ public sealed class PadService : IDisposable
         _shaper = shaper;
         lock (Settings) _motion.Use(p.Motion);
         _motion.Reset();
+        ApplyTriggerEffects();
         lock (_injectLock) _injector.ReleaseAll();
         _device?.SetLightbar(p.Red, p.Green, p.Blue);
         ApplyMode(p.Mode);
@@ -288,6 +315,8 @@ public sealed class PadService : IDisposable
                 var p = EffectiveProfile;
                 dev.SetLightbar(p.Red, p.Green, p.Blue);
                 lock (Settings) _shaper = new Shaper(p.Tuning, Calibration); // this pad's drift correction
+                _triggersOwned = false;
+                ApplyTriggerEffects();
                 CreateVirtual();
                 return;
             }

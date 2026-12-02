@@ -62,14 +62,93 @@ public sealed class StickCalibration
     public bool IsZero => LX == 0 && LY == 0 && RX == 0 && RY == 0;
 }
 
+public enum TriggerEffectKind { Off, Resistance, Weapon, Vibration, Bow, Pistol, MachineGun, Brake, Gas }
+
+/// <summary>
+/// DualSense adaptive trigger effect. Travel is split into 10 zones (0 = top, 9 = fully pressed);
+/// strength and amplitude are 1..8.
+/// </summary>
+public sealed class TriggerEffect
+{
+    public TriggerEffectKind Kind { get; set; } = TriggerEffectKind.Off;
+    public int Start { get; set; } = 3;
+    public int End { get; set; } = 6;
+    public int Strength { get; set; } = 6;
+    public int Amplitude { get; set; } = 6;
+    /// <summary>Vibration frequency in Hz.</summary>
+    public int Frequency { get; set; } = 10;
+    public TriggerEffect Clone() => (TriggerEffect)MemberwiseClone();
+
+    /// <summary>The 11-byte effect block for the output report (mode byte + 10 parameters).</summary>
+    public byte[] Encode()
+    {
+        var b = new byte[11];
+        int s = Math.Clamp(Start, 0, 9), str = Math.Clamp(Strength, 1, 8);
+        switch (Kind)
+        {
+            case TriggerEffectKind.Resistance: Feedback(b, Enumerable.Range(0, 10).Select(z => z >= s ? str : 0).ToArray()); break;
+            case TriggerEffectKind.Weapon: Weapon(b, Math.Clamp(s, 2, 7), Math.Clamp(End, s + 1, 8), str); break;
+            case TriggerEffectKind.Vibration: Vibration(b, s, Math.Clamp(Amplitude, 1, 8), Math.Clamp(Frequency, 1, 255)); break;
+            // Presets
+            case TriggerEffectKind.Bow: Feedback(b, new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 8 }); break;      // tension builds as you pull
+            case TriggerEffectKind.Pistol: Weapon(b, 4, 6, 8); break;                                  // firm break mid-pull
+            case TriggerEffectKind.MachineGun: Vibration(b, 2, 8, 12); break;                          // rattles past the first part
+            case TriggerEffectKind.Brake: Feedback(b, new[] { 0, 2, 3, 4, 5, 6, 7, 8, 8, 8 }); break;  // gets heavy quickly
+            case TriggerEffectKind.Gas: Feedback(b, new[] { 1, 1, 2, 2, 2, 3, 3, 3, 4, 4 }); break;    // light spring
+            default: b[0] = 0x05; break; // off
+        }
+        return b;
+    }
+
+    // Formats as documented by the community (Nielk1's DualSense trigger effect notes).
+    private static void Feedback(byte[] b, int[] zoneStrength)
+    {
+        ushort active = 0; uint forces = 0;
+        for (int z = 0; z < 10; z++)
+        {
+            if (zoneStrength[z] <= 0) continue;
+            active |= (ushort)(1 << z);
+            forces |= (uint)((zoneStrength[z] - 1) & 7) << (3 * z);
+        }
+        if (active == 0) { b[0] = 0x05; return; }
+        b[0] = 0x21;
+        b[1] = (byte)active; b[2] = (byte)(active >> 8);
+        b[3] = (byte)forces; b[4] = (byte)(forces >> 8); b[5] = (byte)(forces >> 16); b[6] = (byte)(forces >> 24);
+    }
+
+    private static void Weapon(byte[] b, int start, int end, int strength)
+    {
+        ushort zones = (ushort)((1 << start) | (1 << end));
+        b[0] = 0x25;
+        b[1] = (byte)zones; b[2] = (byte)(zones >> 8);
+        b[3] = (byte)(strength - 1);
+    }
+
+    private static void Vibration(byte[] b, int position, int amplitude, int frequency)
+    {
+        ushort active = 0; uint amps = 0;
+        for (int z = position; z < 10; z++) { active |= (ushort)(1 << z); amps |= (uint)((amplitude - 1) & 7) << (3 * z); }
+        b[0] = 0x26;
+        b[1] = (byte)active; b[2] = (byte)(active >> 8);
+        b[3] = (byte)amps; b[4] = (byte)(amps >> 8); b[5] = (byte)(amps >> 16); b[6] = (byte)(amps >> 24);
+        b[9] = (byte)frequency;
+    }
+}
+
 public sealed class ProfileTuning
 {
     public StickSettings Left { get; set; } = new();
     public StickSettings Right { get; set; } = new();
     public TriggerSettings L2 { get; set; } = new();
     public TriggerSettings R2 { get; set; } = new();
+    public TriggerEffect L2Effect { get; set; } = new();
+    public TriggerEffect R2Effect { get; set; } = new();
 
-    public ProfileTuning Clone() => new() { Left = Left.Clone(), Right = Right.Clone(), L2 = L2.Clone(), R2 = R2.Clone() };
+    public ProfileTuning Clone() => new()
+    {
+        Left = Left.Clone(), Right = Right.Clone(), L2 = L2.Clone(), R2 = R2.Clone(),
+        L2Effect = L2Effect.Clone(), R2Effect = R2Effect.Clone(),
+    };
 }
 
 /// <summary>Applies stick and trigger shaping to a state. Snapshot of a profile's settings; immutable once built.</summary>

@@ -42,6 +42,15 @@ Last updated: 2026-12-02.
 - Runs on the reader thread after the button map. Mouse goes out through `SendInput` (relative move and wheel). With everything off, the fast passthrough path is unchanged.
 - Not verified on hardware: the gyro axis signs (turn right means positive X, tilt up means up) come from the driver layout. If a direction is reversed, flip the default sign in `MotionProcessor.Gyro` or use Invert.
 
+## Step 5: adaptive triggers (2026-12-02)
+- Per profile (`Tuning.L2Effect` / `R2Effect`), on the Sticks & triggers page:
+  - Effects: Off, Resistance (start zone + strength), Trigger click (start, click point, strength), Vibration (position, amplitude, frequency).
+  - Presets: Bow, Pistol, Machine gun, Brake, Gas.
+  - "Test" re-sends the effects so you can feel them.
+- Encoding follows the community notes (Nielk1): 0x21 feedback (10-zone bitmask + 3-bit force per zone), 0x25 weapon (start/end zone bits + strength-1), 0x26 vibration (zones, 3-bit amplitude, frequency in byte 9), 0x05 off. Blocks go in the output report at c+10 (right) and c+21 (left), with flags0 bits 0x04/0x08. Lightbar, rumble and player LED are kept in the same report.
+- Sent on connect, on profile change and on every edit. On close (device dispose) they are set back to Off. With both Off in Native mode, Yed resets once and then stops sending trigger flags, so the game owns the triggers.
+- Not verified on hardware yet. The byte layout is checked in the harness (flags, offsets, CRC).
+
 ## Code map
 - `src/Yad/Core/Motion.cs`: GyroSettings, TouchSettings, MotionProcessor.
 - `src/Yad/Core/Tuning.cs`: StickSettings, TriggerSettings, StickCalibration, Shaper.
@@ -54,7 +63,7 @@ Last updated: 2026-12-02.
 
 ## Next steps
 1. Pass gyro and touchpad through to the virtual DS4 (raw extended report) for games that read DS4 motion.
-2. DualSense adaptive triggers.
+2. Test everything with the controller connected: the live drawing, remapping (pad/key/mouse), Fix drift, gyro directions, touchpad mouse, adaptive triggers, and rumble in a game.
 4. Maybe: mapping sticks to keys (WASD), turbo, and a search box in the key dropdown.
 
 ## Building

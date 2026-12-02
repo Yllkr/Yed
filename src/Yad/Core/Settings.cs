@@ -98,6 +98,7 @@ public sealed class Settings
             p.Map ??= new();
             p.Tuning ??= new();
             p.Motion ??= new(); p.Motion.Gyro ??= new(); p.Motion.Touch ??= new();
+            p.Tuning.L2Effect ??= new(); p.Tuning.R2Effect ??= new();
             p.Tuning.Left ??= new(); p.Tuning.Right ??= new(); p.Tuning.L2 ??= new(); p.Tuning.R2 ??= new();
         }
 

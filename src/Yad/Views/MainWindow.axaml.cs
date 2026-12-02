@@ -968,6 +968,7 @@ public partial class MainWindow : Window
         page.Children.Add(StickCard("tune.left", _tuneLeft, profile, t => t.Left));
         page.Children.Add(StickCard("tune.right", _tuneRight, profile, t => t.Right));
         page.Children.Add(TriggersCard(profile));
+        page.Children.Add(AdaptiveCard(profile));
         return Scroll(page);
     }
 
@@ -1484,6 +1485,111 @@ public partial class MainWindow : Window
         _touchView.InvalidateVisual();
     }
 
+    // ---- Adaptive triggers card ----
+
+    private static readonly (TriggerEffectKind Kind, string Key)[] EffectKinds =
+    {
+        (TriggerEffectKind.Off, "fx.off"), (TriggerEffectKind.Resistance, "fx.resistance"),
+        (TriggerEffectKind.Weapon, "fx.weapon"), (TriggerEffectKind.Vibration, "fx.vibration"),
+        (TriggerEffectKind.Bow, "fx.bow"), (TriggerEffectKind.Pistol, "fx.pistol"), (TriggerEffectKind.MachineGun, "fx.machinegun"),
+        (TriggerEffectKind.Brake, "fx.brake"), (TriggerEffectKind.Gas, "fx.gas"),
+    };
+
+    private Control AdaptiveCard(Profile profile)
+    {
+        var svc = _service!;
+        var status = new TextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap };
+        var test = SmallButton(L.T("fx.test"), () =>
+        {
+            svc.ApplyTriggerEffects();
+            status.Text = svc.Connected ? L.T("fx.testHint") : L.T("conn.none");
+        });
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,40,*") };
+        grid.Children.Add(EffectColumn("L2", profile, t => t.L2Effect));
+        var r2 = EffectColumn("R2", profile, t => t.R2Effect);
+        Grid.SetColumn(r2, 2);
+        grid.Children.Add(r2);
+
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        top.Children.Add(new StackPanel
+        {
+            Spacing = 4, Margin = new Thickness(0, 0, 16, 0),
+            Children =
+            {
+                new TextBlock { Text = L.T("fx.title"), FontSize = 17, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = L.T("fx.body"), FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap },
+            },
+        });
+        test.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(test, 1);
+        top.Children.Add(test);
+        return Ui.Card(new StackPanel { Spacing = 16, Children = { top, grid, status } }, 24);
+    }
+
+    private Control EffectColumn(string name, Profile profile, Func<ProfileTuning, TriggerEffect> pick)
+    {
+        var svc = _service!;
+        var e = pick(profile.Tuning);
+        void Edit(Action<TriggerEffect> a) => svc.EditTuning(profile, t => a(pick(t)));
+        static string Zone(double v) => $"{Math.Round(v) * 10:0}%";
+        static string Level(double v) => $"{Math.Round(v):0}/8";
+
+        var start = IntSlider("fx.start", 0, 9, e.Start, Zone, v => Edit(x => x.Start = v));
+        var end = IntSlider("fx.end", 1, 9, e.End, Zone, v => Edit(x => x.End = v));
+        var strength = IntSlider("fx.strength", 1, 8, e.Strength, Level, v => Edit(x => x.Strength = v));
+        var amplitude = IntSlider("fx.amplitude", 1, 8, e.Amplitude, Level, v => Edit(x => x.Amplitude = v));
+        var frequency = IntSlider("fx.frequency", 1, 40, e.Frequency, v => $"{Math.Round(v):0} Hz", v => Edit(x => x.Frequency = v));
+
+        void Show(TriggerEffectKind k)
+        {
+            start.IsVisible = k is TriggerEffectKind.Resistance or TriggerEffectKind.Weapon or TriggerEffectKind.Vibration;
+            end.IsVisible = k == TriggerEffectKind.Weapon;
+            strength.IsVisible = k is TriggerEffectKind.Resistance or TriggerEffectKind.Weapon;
+            amplitude.IsVisible = frequency.IsVisible = k == TriggerEffectKind.Vibration;
+        }
+
+        var combo = new ComboBox { MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Stretch };
+        for (int i = 0; i < EffectKinds.Length; i++)
+        {
+            if (i == 4)
+                combo.Items.Add(new ComboBoxItem { Content = L.T("fx.presets"), IsEnabled = false, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Ui.TextSecondaryBrush, Padding = new Thickness(12, 10, 12, 2) });
+            combo.Items.Add(new ComboBoxItem { Content = L.T(EffectKinds[i].Key) });
+        }
+        int Index(TriggerEffectKind k) { int i = Array.FindIndex(EffectKinds, x => x.Kind == k); return i >= 4 ? i + 1 : i; }
+        TriggerEffectKind KindAt(int index) => EffectKinds[index > 4 ? index - 1 : index].Kind;
+        combo.SelectedIndex = Index(e.Kind);
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedIndex < 0 || combo.SelectedIndex == 4) return;
+            var k = KindAt(combo.SelectedIndex);
+            Edit(x => x.Kind = k);
+            Show(k);
+        };
+        Show(e.Kind);
+
+        return new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                new TextBlock { Text = name, FontSize = 15, FontWeight = FontWeight.SemiBold },
+                combo, start, end, strength, amplitude, frequency,
+            },
+        };
+    }
+
+    private static Control IntSlider(string key, int min, int max, int value, Func<double, string> fmt, Action<int> set)
+    {
+        var row = SliderRow(key, min, max, Math.Clamp(value, min, max), fmt, v => set((int)Math.Round(v)));
+        var slider = ((StackPanel)row).Children.OfType<Slider>().First();
+        slider.IsSnapToTickEnabled = true;
+        slider.TickFrequency = 1;
+        slider.SmallChange = 1;
+        slider.LargeChange = 1;
+        return row;
+    }
+
     private Control BuildSettings()
     {
         var en = new ToggleButton { Content = "English", IsChecked = !L.Rtl };
@@ -1674,4 +1780,3 @@ public partial class MainWindow : Window
         _addGame.IsEnabled = fg != null && !listed;
     }
 }
-
