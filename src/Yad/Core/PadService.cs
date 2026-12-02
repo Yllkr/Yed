@@ -1,56 +1,10 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using Nefarius.ViGEm.Client;
 
 namespace Yad.Core;
 
-/// <summary>A game that needs its own mode, matched by its exe name (e.g. GTAIV.exe).</summary>
-public sealed class GameRule
-{
-    public string Exe { get; set; } = "";
-    public OutputMode Mode { get; set; } = OutputMode.PlayStation;
-
-    /// <summary>Process name as Windows reports it: no ".exe", for case-insensitive matching.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string ProcessName => Exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? Exe[..^4] : Exe;
-}
-
-public sealed class Settings
-{
-    /// <summary>Default mode, used when no listed game is running.</summary>
-    public OutputMode Mode { get; set; } = OutputMode.PlayStation;
-    public byte Red { get; set; } = 0x4C;
-    public byte Green { get; set; } = 0x8D;
-    public byte Blue { get; set; } = 0xFF;
-    /// <summary>"en" (default) or "ar".</summary>
-    public string Language { get; set; } = "en";
-    public List<GameRule> Games { get; set; } = new()
-    {
-        new GameRule { Exe = "GTAIV.exe", Mode = OutputMode.Xbox },
-    };
-
-    private static string FilePath =>
-        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Yad", "settings.json");
-
-    public static Settings Load()
-    {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings(); }
-        catch { return new Settings(); }
-    }
-
-    public void Save()
-    {
-        try
-        {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
-        }
-        catch { }
-    }
-}
-
-/// <summary>Finds the controller, feeds the virtual pad, and exposes state for the UI.</summary>
+/// <summary>Finds the controller, applies the active profile, feeds the virtual pad, and exposes state for the UI.</summary>
 public sealed class PadService : IDisposable
 {
     private readonly object _lock = new();
@@ -63,9 +17,15 @@ public sealed class PadService : IDisposable
     private PadState _state = PadState.Neutral;
     private OutputMode _activeMode;
 
-    public Settings Settings { get; } = Settings.Load();
+    // Input path (reader thread): remap, then pad + keyboard/mouse.
+    private volatile Remapper _remapper = new(null);
+    private readonly InputInjector _injector = new();
+    private readonly HashSet<int> _held = new();
+    private readonly object _injectLock = new();
 
-    /// <summary>Latest input; read from the UI timer.</summary>
+    public Settings Settings { get; }
+
+    /// <summary>Latest physical input; read from the UI timer.</summary>
     public PadState State { get { lock (_lock) return _state; } }
     public bool Connected => _device != null || PreviewConnected;
     public ConnectionKind Connection => _device?.Connection ?? ConnectionKind.None;
@@ -74,39 +34,43 @@ public sealed class PadService : IDisposable
     public bool DriverMissing { get; private set; }
     public bool VirtualActive => _virtual != null;
 
-    /// <summary>The mode in effect right now: a game rule's mode, or the default.</summary>
+    /// <summary>The mode in effect right now.</summary>
     public OutputMode ActiveMode => _activeMode;
     /// <summary>Exe of the listed game that is running now, or null.</summary>
     public string? ActiveGame { get; private set; }
-    /// <summary>Last app in the foreground other than Yad (for "add current game").</summary>
+    /// <summary>Last app in the foreground other than Yed (for "add running game").</summary>
     public string? LastForegroundExe { get; private set; }
 
-    /// <summary>DS4Windows is running: it makes its own (by default Xbox) virtual pad.</summary>
     public bool Ds4WindowsRunning { get; private set; }
-    /// <summary>Steam is running: Steam Input can wrap our pad into an Xbox-style "Steam Virtual Gamepad".</summary>
     public bool SteamRunning { get; private set; }
+
+    /// <summary>Raised (on any thread) when profiles or rules change.</summary>
+    public event Action? ProfilesChanged;
 
     public PadService() : this(hardware: true) { }
 
     /// <param name="hardware">False builds an idle service for UI previews: no device, no driver, no timers.</param>
     internal PadService(bool hardware)
     {
-        _activeMode = Settings.Mode;
         if (!hardware)
         {
             Settings = new Settings();
-            _activeMode = Settings.Mode;
+            Settings.Migrate(fresh: true);
+            _activeMode = ActiveProfile.Mode;
             _scanTimer = new Timer(_ => { });
             _gameTimer = new Timer(_ => { });
             return;
         }
+        Settings = Settings.Load();
+        Settings.Save();
+        _activeMode = EffectiveProfile.Mode;
+        _remapper = new Remapper(EffectiveProfile.Map);
         try { _vigem = new ViGEmClient(); }
         catch { DriverMissing = true; }
         _scanTimer = new Timer(_ => Scan(), null, 0, 2000);
         _gameTimer = new Timer(_ => CheckGames(), null, 500, 2000);
     }
 
-    /// <summary>UI previews only: pretend a pad is connected with this input.</summary>
     internal void SetPreviewState(PadState s, string? foregroundExe = null)
     {
         lock (_lock) _state = s;
@@ -114,6 +78,122 @@ public sealed class PadService : IDisposable
         LastForegroundExe = foregroundExe;
     }
     internal bool PreviewConnected { get; private set; }
+
+    // ===================================================================== profiles
+
+    public IReadOnlyList<Profile> Profiles { get { lock (Settings) return Settings.Profiles.ToList(); } }
+    public Profile DefaultProfile { get { lock (Settings) return Settings.Profiles.First(p => p.IsDefault); } }
+    public Profile ActiveProfile { get { lock (Settings) return Find(Settings.ActiveProfileId) ?? Settings.Profiles.First(p => p.IsDefault); } }
+
+    /// <summary>The profile in use: the running game's profile, or the active one.</summary>
+    public Profile EffectiveProfile
+    {
+        get
+        {
+            lock (Settings)
+            {
+                var rule = ActiveGame == null ? null : Settings.Games.FirstOrDefault(g => g.Exe == ActiveGame);
+                return Find(rule?.ProfileId) ?? ActiveProfile;
+            }
+        }
+    }
+
+    public Profile? Find(string? id) { lock (Settings) return id == null ? null : Settings.Profiles.FirstOrDefault(p => p.Id == id); }
+
+    private void Changed()
+    {
+        Settings.Save();
+        Reapply();
+        ProfilesChanged?.Invoke();
+    }
+
+    public void SetActive(Profile p) { lock (Settings) Settings.ActiveProfileId = p.Id; Changed(); }
+
+    public Profile CreateProfile(string name)
+    {
+        var p = new Profile { Name = name };
+        var def = DefaultProfile;
+        p.Mode = def.Mode; p.Red = def.Red; p.Green = def.Green; p.Blue = def.Blue;
+        lock (Settings) Settings.Profiles.Add(p);
+        Changed();
+        return p;
+    }
+
+    public Profile Duplicate(Profile source, string name)
+    {
+        var p = source.Clone(name);
+        lock (Settings) Settings.Profiles.Add(p);
+        Changed();
+        return p;
+    }
+
+    public void Rename(Profile p, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name == p.Name) return;
+        lock (Settings) p.Name = name;
+        Changed();
+    }
+
+    public void Delete(Profile p)
+    {
+        if (p.IsDefault) return;
+        lock (Settings)
+        {
+            Settings.Profiles.Remove(p);
+            var def = Settings.Profiles.First(x => x.IsDefault);
+            if (Settings.ActiveProfileId == p.Id) Settings.ActiveProfileId = def.Id;
+            foreach (var r in Settings.Games.Where(r => r.ProfileId == p.Id)) r.ProfileId = def.Id;
+        }
+        Changed();
+    }
+
+    /// <summary>Sets what games see, on the active profile.</summary>
+    public void SetMode(OutputMode mode)
+    {
+        var p = ActiveProfile;
+        if (p.Mode == mode) return;
+        lock (Settings) p.Mode = mode;
+        Changed();
+    }
+
+    public void SetLightbar(byte r, byte g, byte b)
+    {
+        var p = ActiveProfile;
+        lock (Settings) { p.Red = r; p.Green = g; p.Blue = b; }
+        Changed();
+    }
+
+    public void SetMapping(Profile p, PadButton button, MapTarget target)
+    {
+        lock (Settings)
+        {
+            string? code = target.Kind == TargetKind.Pad && target.Value == (int)button ? null : target.Encode();
+            if (code == null) p.Map.Remove(button.ToString());
+            else p.Map[button.ToString()] = code;
+        }
+        Changed();
+    }
+
+    public void ResetMapping(Profile p)
+    {
+        lock (Settings) p.Map.Clear();
+        Changed();
+    }
+
+    /// <summary>Applies the effective profile: mode (reopens the pad if it changed), light and button map.</summary>
+    private void Reapply()
+    {
+        var p = EffectiveProfile;
+        Remapper map;
+        lock (Settings) map = new Remapper(p.Map);
+        _remapper = map;
+        lock (_injectLock) _injector.ReleaseAll();
+        _device?.SetLightbar(p.Red, p.Green, p.Blue);
+        ApplyMode(p.Mode);
+    }
+
+    // ===================================================================== device
 
     private void Scan()
     {
@@ -132,7 +212,8 @@ public sealed class PadService : IDisposable
                 dev.StateChanged += OnState;
                 dev.Disconnected += OnDisconnected;
                 _device = dev;
-                dev.SetLightbar(Settings.Red, Settings.Green, Settings.Blue);
+                var p = EffectiveProfile;
+                dev.SetLightbar(p.Red, p.Green, p.Blue);
                 CreateVirtual();
                 return;
             }
@@ -157,10 +238,22 @@ public sealed class PadService : IDisposable
         catch { _virtual = null; }
     }
 
+    /// <summary>Reader thread: every input report goes through the map, then out.</summary>
     private void OnState(PadState s)
     {
         lock (_lock) _state = s;
-        try { _virtual?.Update(s); } catch { }
+        var map = _remapper;
+        if (map.IsIdentity && _held.Count == 0)
+        {
+            try { _virtual?.Update(s); } catch { }
+            return;
+        }
+        lock (_injectLock)
+        {
+            var o = map.Apply(s, _held);
+            try { _virtual?.Update(o); } catch { }
+            try { _injector.Sync(_held); } catch { }
+        }
     }
 
     private void OnDisconnected()
@@ -173,6 +266,7 @@ public sealed class PadService : IDisposable
             _device = null;
             _state = PadState.Neutral;
         }
+        lock (_injectLock) { _held.Clear(); _injector.ReleaseAll(); }
     }
 
     /// <summary>Switches what the game sees; reopens the pad so exclusive/shared matches.</summary>
@@ -187,16 +281,7 @@ public sealed class PadService : IDisposable
         Scan();
     }
 
-    /// <summary>Sets the default mode (used when no listed game is running).</summary>
-    public void SetMode(OutputMode mode)
-    {
-        if (Settings.Mode == mode) return;
-        Settings.Mode = mode;
-        Settings.Save();
-        if (ActiveGame == null) ApplyMode(mode);
-    }
-
-    // ---- Per-game rules ----
+    // ===================================================================== per-game rules
 
     private static bool IsRunning(string name)
     {
@@ -213,10 +298,14 @@ public sealed class PadService : IDisposable
             SteamRunning = IsRunning("steam");
             TrackForeground();
 
-            GameRule? hit;
-            lock (Settings.Games) hit = Settings.Games.FirstOrDefault(g => g.ProcessName.Length > 0 && IsRunning(g.ProcessName));
-            ActiveGame = hit?.Exe;
-            ApplyMode(hit?.Mode ?? Settings.Mode);
+            List<GameRule> rules;
+            lock (Settings) rules = Settings.Games.ToList();
+            string? game = rules.FirstOrDefault(g => g.ProcessName.Length > 0 && IsRunning(g.ProcessName))?.Exe;
+            if (game != ActiveGame)
+            {
+                ActiveGame = game;
+                Reapply();
+            }
         }
         catch { }
     }
@@ -237,42 +326,27 @@ public sealed class PadService : IDisposable
         catch { }
     }
 
-    public void AddGame(string exe, OutputMode mode)
+    public IReadOnlyList<GameRule> Games { get { lock (Settings) return Settings.Games.ToList(); } }
+
+    public void AddGame(string exe)
     {
         exe = exe.Trim();
         if (exe.Length == 0) return;
         if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exe += ".exe";
-        lock (Settings.Games)
+        lock (Settings)
         {
             if (Settings.Games.Any(g => g.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase))) return;
-            Settings.Games.Add(new GameRule { Exe = exe, Mode = mode });
+            Settings.Games.Add(new GameRule { Exe = exe, ProfileId = Settings.ActiveProfileId });
         }
-        Settings.Save();
+        Changed();
     }
 
-    public void SetGameMode(GameRule rule, OutputMode mode)
-    {
-        rule.Mode = mode;
-        Settings.Save();
-    }
+    public void SetGameProfile(GameRule rule, Profile p) { lock (Settings) rule.ProfileId = p.Id; Changed(); }
 
-    public void RemoveGame(GameRule rule)
-    {
-        lock (Settings.Games) Settings.Games.Remove(rule);
-        Settings.Save();
-    }
+    public void RemoveGame(GameRule rule) { lock (Settings) Settings.Games.Remove(rule); Changed(); }
 
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
-    // ---- Lightbar / rumble ----
-
-    public void SetLightbar(byte r, byte g, byte b)
-    {
-        Settings.Red = r; Settings.Green = g; Settings.Blue = b;
-        Settings.Save();
-        _device?.SetLightbar(r, g, b);
-    }
 
     public async Task TestRumbleAsync()
     {

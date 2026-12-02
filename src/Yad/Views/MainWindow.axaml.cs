@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
@@ -44,6 +44,10 @@ public partial class MainWindow : Window
     private TextBlock? _chipConnText;
     private StackPanel? _heroChips;
     private Button? _rumble;
+    private TextBlock? _profileChipText;
+    // Buttons page parts.
+    private ControllerView? _mapPad;
+    private readonly List<(PadButton Button, Border Row)> _mapRows = new();
     private ControllerView? _pad;
     private readonly List<(Button Row, OutputMode Mode, Ellipse Ring, Ellipse Dot, TextBlock Title, TextBlock Hint)> _modeRows = new();
     private readonly List<(Button Button, Color Color)> _swatches = new();
@@ -56,6 +60,7 @@ public partial class MainWindow : Window
     // Profiles parts.
     private StackPanel? _gameList;
     private Button? _addGame;
+    private StackPanel? _profileList;
 
     private PadState _prev = PadState.Neutral;
     private string? _lastButtonKey;
@@ -114,7 +119,8 @@ public partial class MainWindow : Window
         _pad = null; _modeRows.Clear(); _swatches.Clear();
         _leftStick = _rightStick = null; _leftValues = _rightValues = null;
         _l2Bar = _r2Bar = null; _l2Text = _r2Text = null; _lastButtonText = null;
-        _gameList = null; _addGame = null;
+        _gameList = null; _addGame = null; _profileList = null;
+        _mapPad = null; _mapRows.Clear(); _profileChipText = null; _rumble = null;
     }
 
     private Control BuildSidebar()
@@ -243,6 +249,7 @@ public partial class MainWindow : Window
     {
         Page.Home => BuildHome(),
         Page.Profiles => Scroll(BuildProfiles()),
+        Page.Buttons => BuildButtons(),
         Page.Settings => Scroll(BuildSettings()),
         Page.Help => Scroll(BuildHelp()),
         _ => BuildComingSoon(),
@@ -294,7 +301,11 @@ public partial class MainWindow : Window
         c1.Classes.Add("chip"); c1.Classes.Add("onHero");
         var c2 = new Border { Child = new TextBlock { Text = L.T("chip.player"), FontSize = 12, FontWeight = FontWeight.SemiBold } };
         c2.Classes.Add("chip"); c2.Classes.Add("onHero");
-        _heroChips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { c1, c2 } };
+        _profileChipText = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold, MaxWidth = 140, TextTrimming = TextTrimming.CharacterEllipsis };
+        var c3 = new Border { Child = _profileChipText };
+        c3.Classes.Add("chip"); c3.Classes.Add("onHero");
+        ToolTip.SetTip(c3, L.T("profile.chipTip"));
+        _heroChips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { c1, c2, c3 } };
 
         _heroTitle = new TextBlock { FontSize = 30, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, LineHeight = 36 };
         _heroBody = new TextBlock { FontSize = 15, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap, LineHeight = 22, HorizontalAlignment = HorizontalAlignment.Left };
@@ -378,7 +389,7 @@ public partial class MainWindow : Window
 
     private void UpdateModeRows()
     {
-        var current = _service!.Settings.Mode;
+        var current = _service!.ActiveProfile.Mode;
         foreach (var (row, mode, ring, dot, title, hint) in _modeRows)
         {
             bool sel = mode == current;
@@ -415,7 +426,7 @@ public partial class MainWindow : Window
 
     private void UpdateSwatches()
     {
-        var s = _service!.Settings;
+        var s = _service!.ActiveProfile;
         foreach (var (b, c) in _swatches) b.Classes.Set("selected", c.R == s.Red && c.G == s.Green && c.B == s.Blue);
     }
 
@@ -512,21 +523,51 @@ public partial class MainWindow : Window
         return card;
     }
 
+    // ===================================================================== profiles page
+
     private Control BuildProfiles()
     {
+        var svc = _service!;
+        _profileList = new StackPanel { Spacing = 8 };
+        FillProfileList();
+
+        var create = new Button { Content = L.T("profiles.new") };
+        create.Classes.Add("primary");
+        create.Click += (_, _) =>
+        {
+            int n = svc.Profiles.Count + 1;
+            while (svc.Profiles.Any(p => p.Name == L.F("profiles.newName", n))) n++;
+            svc.CreateProfile(L.F("profiles.newName", n));
+            FillProfileList();
+        };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        header.Children.Add(new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = L.T("profiles.listTitle"), FontSize = 17, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = L.T("profiles.listBody"), FontSize = 14, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap },
+            },
+        });
+        create.VerticalAlignment = VerticalAlignment.Top;
+        create.Margin = new Thickness(16, 0, 0, 0);
+        Grid.SetColumn(create, 1);
+        header.Children.Add(create);
+        var profilesCard = Ui.Card(new StackPanel { Spacing = 16, Children = { header, _profileList } }, 24);
+
         _gameList = new StackPanel { Spacing = 8 };
         _addGame = new Button { HorizontalAlignment = HorizontalAlignment.Left };
-        _addGame.Classes.Add("primary");
+        _addGame.Classes.Add("secondary");
         _addGame.Click += (_, _) =>
         {
-            var exe = _service!.LastForegroundExe;
+            var exe = svc.LastForegroundExe;
             if (exe == null) return;
-            _service.AddGame(exe, OutputMode.Xbox);
+            svc.AddGame(exe);
             FillGameList();
         };
         FillGameList();
-
-        var card = Ui.Card(new StackPanel
+        var gamesCard = Ui.Card(new StackPanel
         {
             Spacing = 16,
             Children =
@@ -544,23 +585,81 @@ public partial class MainWindow : Window
                 _addGame,
             },
         }, 24);
-        card.MaxWidth = 760;
-        card.HorizontalAlignment = HorizontalAlignment.Left;
-        card.VerticalAlignment = VerticalAlignment.Top;
-        return card;
+
+        return new StackPanel
+        {
+            Spacing = 16, MaxWidth = 820, HorizontalAlignment = HorizontalAlignment.Left,
+            Children = { profilesCard, gamesCard },
+        };
+    }
+
+    private static string ModeName(OutputMode m) => L.T(m switch { OutputMode.Xbox => "mode.xbox", OutputMode.Native => "mode.native", _ => "mode.ps" });
+
+    private void FillProfileList()
+    {
+        var svc = _service!;
+        _profileList!.Children.Clear();
+        var active = svc.ActiveProfile;
+        foreach (var p in svc.Profiles)
+        {
+            bool isActive = p.Id == active.Id;
+            var name = new TextBox
+            {
+                Text = p.Name, FontSize = 14, FontWeight = FontWeight.SemiBold, MinWidth = 160, MaxLength = 40,
+                VerticalAlignment = VerticalAlignment.Center, Watermark = L.T("profiles.namePlaceholder"),
+            };
+            ToolTip.SetTip(name, L.T("profiles.renameTip"));
+            void Commit() { if (name.Text != p.Name) svc.Rename(p, name.Text ?? ""); name.Text = p.Name; }
+            name.LostFocus += (_, _) => Commit();
+            name.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { Commit(); Focus(); } };
+
+            var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            if (p.Name != ModeName(p.Mode)) meta.Children.Add(Chip(ModeName(p.Mode)));
+            if (p.IsDefault && p.Name != L.T("profiles.default")) meta.Children.Add(Chip(L.T("profiles.default")));
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            if (isActive)
+            {
+                var badge = new Border
+                {
+                    Background = new SolidColorBrush(Ui.Accent, 0.16), BorderBrush = new SolidColorBrush(Ui.Accent, 0.5), BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(999), Padding = new Thickness(12, 7), VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock { Text = L.T("profiles.active"), FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Color.Parse("#9CC0FF")) },
+                };
+                actions.Children.Add(badge);
+            }
+            else
+            {
+                actions.Children.Add(SmallButton(L.T("profiles.setActive"), () => { svc.SetActive(p); FillProfileList(); }));
+            }
+            actions.Children.Add(SmallButton(L.T("profiles.duplicate"), () => { svc.Duplicate(p, L.F("profiles.copyName", p.Name)); FillProfileList(); FillGameList(); }));
+            var del = SmallButton(L.T("profiles.delete"), () => { svc.Delete(p); FillProfileList(); FillGameList(); });
+            del.IsEnabled = !p.IsDefault;
+            if (p.IsDefault) ToolTip.SetTip(del, L.T("profiles.cantDelete"));
+            actions.Children.Add(del);
+
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+            g.Children.Add(name);
+            Grid.SetColumn(meta, 1);
+            g.Children.Add(meta);
+            Grid.SetColumn(actions, 2);
+            g.Children.Add(actions);
+            _profileList.Children.Add(Row(g, isActive));
+        }
     }
 
     private void FillGameList()
     {
         var svc = _service!;
-        _gameList!.Children.Clear();
-        List<GameRule> rules;
-        lock (svc.Settings.Games) rules = svc.Settings.Games.ToList();
+        if (_gameList == null) return;
+        _gameList.Children.Clear();
+        var rules = svc.Games;
         if (rules.Count == 0)
         {
             _gameList.Children.Add(new TextBlock { Text = L.T("profiles.empty"), FontSize = 14, Foreground = Ui.TextSecondaryBrush });
             return;
         }
+        var profiles = svc.Profiles;
         foreach (var rule in rules)
         {
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
@@ -569,22 +668,246 @@ public partial class MainWindow : Window
                 Text = rule.Exe, FontSize = 14, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
-            var combo = new ComboBox { MinWidth = 180, Margin = new Thickness(12, 0, 0, 0) };
-            foreach (var (_, key) in Modes) combo.Items.Add(L.T(key));
-            combo.SelectedIndex = Array.FindIndex(Modes, m => m.Mode == rule.Mode);
-            combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0) svc.SetGameMode(rule, Modes[combo.SelectedIndex].Mode); };
+            var combo = new ComboBox { MinWidth = 200, Margin = new Thickness(12, 0, 0, 0) };
+            foreach (var p in profiles) combo.Items.Add(p.Name == ModeName(p.Mode) ? p.Name : $"{p.Name}  ·  {ModeName(p.Mode)}");
+            combo.SelectedIndex = Math.Max(0, profiles.ToList().FindIndex(p => p.Id == rule.ProfileId));
+            combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0) svc.SetGameProfile(rule, profiles[combo.SelectedIndex]); };
             Grid.SetColumn(combo, 1);
             g.Children.Add(combo);
-            var remove = new Button { Content = L.T("profiles.remove"), Margin = new Thickness(8, 0, 0, 0) };
-            remove.Classes.Add("secondary");
-            remove.Click += (_, _) => { svc.RemoveGame(rule); FillGameList(); };
+            var remove = SmallButton(L.T("profiles.remove"), () => { svc.RemoveGame(rule); FillGameList(); });
+            remove.Margin = new Thickness(8, 0, 0, 0);
             Grid.SetColumn(remove, 2);
             g.Children.Add(remove);
-            _gameList.Children.Add(new Border
+            _gameList.Children.Add(Row(g, false));
+        }
+    }
+
+    private static Border Row(Control child, bool highlighted) => new()
+    {
+        Background = highlighted ? new SolidColorBrush(Color.Parse("#14203A")) : Ui.SurfaceSunkenBrush,
+        BorderBrush = highlighted ? new SolidColorBrush(Ui.Accent, 0.45) : Ui.LineBrush,
+        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 8, 8, 8), Child = child,
+    };
+
+    private static Border Chip(string text)
+    {
+        var b = new Border { Child = new TextBlock { Text = text, FontSize = 12, Foreground = Ui.TextSecondaryBrush }, Padding = new Thickness(10, 4) };
+        b.Classes.Add("chip");
+        return b;
+    }
+
+    private static Button SmallButton(string text, Action onClick)
+    {
+        var b = new Button { Content = text, Padding = new Thickness(12, 7), FontSize = 13 };
+        b.Classes.Add("secondary");
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    // ===================================================================== buttons page
+
+    private static readonly PadButton[] MapOrder =
+    {
+        PadButton.Cross, PadButton.Circle, PadButton.Square, PadButton.Triangle,
+        PadButton.Up, PadButton.Down, PadButton.Left, PadButton.Right,
+        PadButton.L1, PadButton.R1, PadButton.L2, PadButton.R2, PadButton.L3, PadButton.R3,
+        PadButton.Create, PadButton.Options, PadButton.PS, PadButton.Touchpad, PadButton.Mute,
+    };
+
+    private static string ButtonName(PadButton b) => b switch
+    {
+        PadButton.Cross => L.T("btn.cross"), PadButton.Circle => L.T("btn.circle"), PadButton.Square => L.T("btn.square"), PadButton.Triangle => L.T("btn.triangle"),
+        PadButton.Up => L.T("btn.up"), PadButton.Down => L.T("btn.down"), PadButton.Left => L.T("btn.left"), PadButton.Right => L.T("btn.right"),
+        PadButton.Create => L.T("btn.create"), PadButton.Options => L.T("btn.options"), PadButton.PS => L.T("btn.ps"),
+        PadButton.Touchpad => L.T("btn.touchpadClick"), PadButton.Mute => L.T("btn.mute"),
+        _ => b.ToString(),
+    };
+
+    private static readonly (int Vk, string Name)[] Keys = BuildKeys();
+
+    private static (int, string)[] BuildKeys()
+    {
+        var k = new List<(int, string)>();
+        for (int c = 'A'; c <= 'Z'; c++) k.Add((c, ((char)c).ToString()));
+        for (int c = '0'; c <= '9'; c++) k.Add((c, ((char)c).ToString()));
+        for (int f = 1; f <= 12; f++) k.Add((0x6F + f, "F" + f));
+        k.AddRange(new (int, string)[]
+        {
+            (0x20, "Space"), (0x0D, "Enter"), (0x1B, "Esc"), (0x09, "Tab"), (0x08, "Backspace"),
+            (0xA0, "Shift"), (0xA2, "Ctrl"), (0xA4, "Alt"), (0x14, "Caps Lock"),
+            (0x26, "Arrow Up"), (0x28, "Arrow Down"), (0x25, "Arrow Left"), (0x27, "Arrow Right"),
+            (0x2D, "Insert"), (0x2E, "Delete"), (0x24, "Home"), (0x23, "End"), (0x21, "Page Up"), (0x22, "Page Down"),
+            (0x2C, "Print Screen"), (0x5B, "Windows"),
+            (0xB3, "Media: Play/Pause"), (0xB0, "Media: Next"), (0xB1, "Media: Previous"),
+            (0xAF, "Volume Up"), (0xAE, "Volume Down"), (0xAD, "Volume Mute"),
+        });
+        return k.ToArray();
+    }
+
+    /// <summary>Dropdown entries; a null target is a group heading.</summary>
+    private static List<(MapTarget? Target, string Text)> TargetChoices()
+    {
+        var list = new List<(MapTarget?, string)>
+        {
+            (MapTarget.Same, L.T("map.same")),
+            (MapTarget.Off, L.T("map.off")),
+            (null, L.T("map.groupPad")),
+        };
+        foreach (var b in MapOrder) list.Add((MapTarget.Pad(b), ButtonName(b)));
+        list.Add((null, L.T("map.groupMouse")));
+        foreach (var m in Enum.GetValues<MouseButton>()) list.Add((MapTarget.Mouse(m), L.T("mouse." + m)));
+        list.Add((null, L.T("map.groupKeys")));
+        foreach (var (vk, name) in Keys) list.Add((MapTarget.Key(vk), name));
+        return list;
+    }
+
+    private Control BuildButtons()
+    {
+        var svc = _service!;
+        var profile = svc.ActiveProfile;
+
+        // Live controller on the left.
+        _mapPad = new ControllerView { FlowDirection = FlowDirection.LeftToRight, Accent = Ui.Accent, MinHeight = 200 };
+        var left = new Border
+        {
+            Background = Ui.Hero, BorderBrush = new SolidColorBrush(Color.Parse("#1E2B4A")), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(24), Padding = new Thickness(24),
+            Child = new DockPanel
+            {
+                Children =
+                {
+                    new TextBlock { Text = L.T("map.hint"), FontSize = 14, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) },
+                    _mapPad,
+                },
+            },
+        };
+        DockPanel.SetDock(((DockPanel)left.Child).Children[0], Dock.Top);
+
+        // Profile picker + reset.
+        var profiles = svc.Profiles;
+        var picker = new ComboBox { MinWidth = 200 };
+        foreach (var p in profiles) picker.Items.Add(p.Name);
+        picker.SelectedIndex = profiles.ToList().FindIndex(p => p.Id == profile.Id);
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex < 0 || profiles[picker.SelectedIndex].Id == svc.ActiveProfile.Id) return;
+            svc.SetActive(profiles[picker.SelectedIndex]);
+            Dispatcher.UIThread.Post(() => ShowPage(Page.Buttons));
+        };
+        var reset = SmallButton(L.T("map.reset"), () => { svc.ResetMapping(svc.ActiveProfile); ShowPage(Page.Buttons); });
+        reset.IsEnabled = profile.Map.Count > 0;
+        // Title on top; profile picker and reset on the row below it.
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
+        header.Children.Add(new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = L.T("map.title"), FontSize = 17, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = L.T("map.editing"), FontSize = 13, Foreground = Ui.TextSecondaryBrush },
+            },
+        });
+        Grid.SetColumnSpan(header.Children[0], 2);
+        Grid.SetRow(picker, 1);
+        picker.Margin = new Thickness(0, 12, 8, 0);
+        picker.HorizontalAlignment = HorizontalAlignment.Stretch;
+        header.Children.Add(picker);
+        Grid.SetRow(reset, 1);
+        Grid.SetColumn(reset, 1);
+        reset.Margin = new Thickness(0, 12, 0, 0);
+        reset.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(reset);
+
+        // One row per input.
+        var choices = TargetChoices();
+        var rows = new StackPanel { Spacing = 6 };
+        _mapRows.Clear();
+        foreach (var b in MapOrder)
+        {
+            var current = profile.Map.TryGetValue(b.ToString(), out var code) ? MapTarget.Decode(code) : MapTarget.Same;
+            var combo = new ComboBox { MinWidth = 210, MaxDropDownHeight = 360, HorizontalAlignment = HorizontalAlignment.Right };
+            int selected = 0;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                var (target, text) = choices[i];
+                if (target == null)
+                {
+                    combo.Items.Add(new ComboBoxItem
+                    {
+                        Content = text, IsEnabled = false, FontSize = 11, FontWeight = FontWeight.SemiBold,
+                        Foreground = Ui.TextSecondaryBrush, Padding = new Thickness(12, 10, 12, 2),
+                    });
+                    continue;
+                }
+                combo.Items.Add(new ComboBoxItem { Content = text });
+                if (target.Value == current) selected = i;
+            }
+            combo.SelectedIndex = selected;
+            var button = b;
+            combo.SelectionChanged += (_, _) =>
+            {
+                int i = combo.SelectedIndex;
+                if (i < 0 || choices[i].Target is not { } t) return;
+                svc.SetMapping(svc.ActiveProfile, button, t);
+                reset.IsEnabled = svc.ActiveProfile.Map.Count > 0;
+            };
+
+            bool changed = current != MapTarget.Same;
+            var name = new TextBlock
+            {
+                Text = ButtonName(b), FontSize = 14, FontWeight = changed ? FontWeight.SemiBold : FontWeight.Normal,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { name } };
+            Grid.SetColumn(combo, 1);
+            g.Children.Add(combo);
+            var row = new Border
             {
                 Background = Ui.SurfaceSunkenBrush, BorderBrush = Ui.LineBrush, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 8, 8, 8), Child = g,
-            });
+                CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 6, 6, 6), Child = g,
+            };
+            rows.Children.Add(row);
+            _mapRows.Add((b, row));
+        }
+
+        var listCard = new Border
+        {
+            Background = Ui.SurfaceBrush, BorderBrush = Ui.LineBrush, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(Ui.CardRadius), Padding = new Thickness(20, 20, 8, 20),
+            Child = new DockPanel
+            {
+                Children =
+                {
+                    header,
+                    new ScrollViewer { Content = rows, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(0, 0, 12, 0) },
+                },
+            },
+        };
+        header.Margin = new Thickness(0, 0, 12, 0);
+        DockPanel.SetDock(header, Dock.Top);
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,20,460") };
+        grid.Children.Add(left);
+        Grid.SetColumn(listCard, 2);
+        grid.Children.Add(listCard);
+        return grid;
+    }
+
+    private static readonly IBrush RowPressed = new SolidColorBrush(Color.Parse("#16264A"));
+    private static readonly IBrush RowPressedLine = new SolidColorBrush(Color.Parse("#4C8DFF"));
+
+    private void RefreshButtons(PadService svc, PadState st)
+    {
+        var p = svc.ActiveProfile;
+        _mapPad!.State = st;
+        _mapPad.Connected = svc.Connected;
+        _mapPad.Lightbar = Color.FromRgb(p.Red, p.Green, p.Blue);
+        _mapPad.InvalidateVisual();
+        foreach (var (b, row) in _mapRows)
+        {
+            bool on = Remapper.IsPressed(st, b);
+            row.Background = on ? RowPressed : Ui.SurfaceSunkenBrush;
+            row.BorderBrush = on ? RowPressedLine : Ui.LineBrush;
         }
     }
 
@@ -712,7 +1035,8 @@ public partial class MainWindow : Window
         }
 
         if (_page == Page.Home && _heroTitle != null) RefreshHome(svc, st, set);
-        if (_page == Page.Profiles && _addGame != null) RefreshProfiles(svc, set);
+        if (_page == Page.Profiles && _addGame != null) RefreshProfiles(svc);
+        if (_page == Page.Buttons && _mapPad != null) RefreshButtons(svc, st);
     }
 
     private void RefreshHome(PadService svc, PadState st, Settings set)
@@ -742,8 +1066,10 @@ public partial class MainWindow : Window
         _rumble!.IsEnabled = svc.Connected;
         _pad!.State = st;
         _pad.Connected = svc.Connected;
-        _pad.Lightbar = Color.FromRgb(set.Red, set.Green, set.Blue);
+        var eff = svc.EffectiveProfile;
+        _pad.Lightbar = Color.FromRgb(eff.Red, eff.Green, eff.Blue);
         _pad.InvalidateVisual();
+        _profileChipText!.Text = eff.Name;
 
         _leftStick!.X = st.LX; _leftStick.Y = st.LY; _leftStick.Pressed = st.L3; _leftStick.InvalidateVisual();
         _rightStick!.X = st.RX; _rightStick.Y = st.RY; _rightStick.Pressed = st.R3; _rightStick.InvalidateVisual();
@@ -764,11 +1090,10 @@ public partial class MainWindow : Window
         return $"X {Axis(x - 128)}\nY {Axis(128 - y)}"; // up is positive
     }
 
-    private void RefreshProfiles(PadService svc, Settings set)
+    private void RefreshProfiles(PadService svc)
     {
         var fg = svc.LastForegroundExe;
-        bool listed;
-        lock (set.Games) listed = fg != null && set.Games.Any(g => g.Exe.Equals(fg, StringComparison.OrdinalIgnoreCase));
+        bool listed = fg != null && svc.Games.Any(g => g.Exe.Equals(fg, StringComparison.OrdinalIgnoreCase));
         string text = fg == null ? L.T("profiles.add") : listed ? L.F("profiles.listed", fg) : L.F("profiles.addName", fg);
         if (!Equals(_addGame!.Content, text)) _addGame.Content = text;
         _addGame.IsEnabled = fg != null && !listed;
