@@ -29,20 +29,96 @@ public sealed class StickView : Control
     }
 }
 
+/// <summary>
+/// Square stick preview: deadzone guides, the raw position (hollow ring) and the
+/// position games receive after shaping (filled dot).
+/// </summary>
+public sealed class StickTuneView : Control
+{
+    public byte RawX { get; set; } = 128;
+    public byte RawY { get; set; } = 128;
+    public Yad.Core.StickSettings Settings { get; set; } = new();
+    /// <summary>Drift correction (measured rest position) for this stick.</summary>
+    public double OffX { get; set; }
+    public double OffY { get; set; }
+
+    private static readonly IPen Frame = new Pen(Ui.LineBrush, 1);
+    private static readonly IPen Grid = new Pen(new SolidColorBrush(Ui.Line, 0.7), 1, new DashStyle(new double[] { 2, 4 }, 0));
+    private static readonly IBrush DeadFill = new SolidColorBrush(Color.Parse("#F87171"), 0.10);
+    private static readonly IPen DeadPen = new Pen(new SolidColorBrush(Color.Parse("#F87171"), 0.55), 1, new DashStyle(new double[] { 3, 3 }, 0));
+    private static readonly IPen OuterPen = new Pen(new SolidColorBrush(Ui.Accent, 0.45), 1, new DashStyle(new double[] { 3, 3 }, 0));
+    private static readonly IPen RawPen = new Pen(new SolidColorBrush(Ui.TextSecondary), 1.5);
+
+    public override void Render(DrawingContext ctx)
+    {
+        double size = Math.Min(Bounds.Width, Bounds.Height);
+        var box = new Rect((Bounds.Width - size) / 2, (Bounds.Height - size) / 2, size, size);
+        ctx.DrawRectangle(Ui.SurfaceSunkenBrush, Frame, box, 14, 14);
+        var c = box.Center;
+        double r = size / 2 - 10;
+        ctx.DrawLine(Grid, new Point(box.Left + 8, c.Y), new Point(box.Right - 8, c.Y));
+        ctx.DrawLine(Grid, new Point(c.X, box.Top + 8), new Point(c.X, box.Bottom - 8));
+        ctx.DrawEllipse(null, Frame, c, r, r);
+
+        var s = Settings;
+        double inner = Math.Clamp(s.Inner, 0, 0.9) * r, outer = Math.Clamp(s.Outer, 0, 1) * r;
+        if (s.Radial)
+        {
+            if (inner > 0.5) ctx.DrawEllipse(DeadFill, DeadPen, c, inner, inner);
+            if (s.Outer < 1) ctx.DrawEllipse(null, OuterPen, c, outer, outer);
+        }
+        else
+        {
+            if (inner > 0.5)
+            {
+                ctx.DrawRectangle(DeadFill, null, new Rect(c.X - inner, c.Y - r, inner * 2, r * 2));
+                ctx.DrawRectangle(DeadFill, null, new Rect(c.X - r, c.Y - inner, r * 2, inner * 2));
+            }
+            if (s.Outer < 1) ctx.DrawRectangle(null, OuterPen, new Rect(c.X - outer, c.Y - outer, outer * 2, outer * 2));
+        }
+
+        double rx = Math.Clamp((RawX - 128) / 127.0, -1, 1), ry = Math.Clamp((RawY - 128) / 127.0, -1, 1);
+        var (px, py) = Yad.Core.Shaper.StickUnit(Yad.Core.Shaper.Center(rx, OffX), Yad.Core.Shaper.Center(ry, OffY), s);
+        var raw = new Point(c.X + rx * r, c.Y + ry * r);
+        var shaped = new Point(c.X + px * r, c.Y + py * r);
+        ctx.DrawEllipse(null, RawPen, raw, 7, 7);
+        ctx.DrawEllipse(new SolidColorBrush(Ui.Accent, 0.25), null, shaped, 12, 12);
+        ctx.DrawEllipse(Ui.AccentBrush, null, shaped, 6, 6);
+    }
+}
+
 /// <summary>One horizontal trigger bar, filled by how far it is pressed.</summary>
 public sealed class BarView : Control
 {
     public byte Value { get; set; }
+    /// <summary>Optional dim fill behind the value (e.g. the raw value behind the output).</summary>
+    public byte? Ghost { get; set; }
+    /// <summary>Optional threshold markers as fractions 0..1.</summary>
+    public double[]? Marks { get; set; }
 
     public override void Render(DrawingContext ctx)
     {
         var r = new Rect(Bounds.Size);
         double rad = r.Height / 2;
         ctx.DrawRectangle(Ui.SurfaceSunkenBrush, new Pen(Ui.LineBrush, 1), r, rad, rad);
+        if (Ghost is byte g && g > 0)
+        {
+            double gw = Math.Max(r.Height, r.Width * g / 255.0);
+            ctx.DrawRectangle(new SolidColorBrush(Ui.TextSecondary, 0.28), null, new Rect(0, 0, gw, r.Height), rad, rad);
+        }
         if (Value > 0)
         {
             double w = Math.Max(r.Height, r.Width * Value / 255.0);
             ctx.DrawRectangle(Ui.AccentBrush, null, new Rect(0, 0, w, r.Height), rad, rad);
+        }
+        if (Marks != null)
+        {
+            var pen = new Pen(new SolidColorBrush(Color.Parse("#F5C451")), 2);
+            foreach (var m in Marks)
+            {
+                double x = Math.Clamp(m, 0, 1) * r.Width;
+                ctx.DrawLine(pen, new Point(x, -3), new Point(x, r.Height + 3));
+            }
         }
     }
 }

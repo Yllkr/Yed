@@ -48,6 +48,10 @@ public partial class MainWindow : Window
     // Buttons page parts.
     private ControllerView? _mapPad;
     private readonly List<(PadButton Button, Border Row)> _mapRows = new();
+    // Sticks page parts.
+    private StickTuneView? _tuneLeft, _tuneRight;
+    private BarView? _l2TuneBar, _r2TuneBar;
+    private TextBlock? _l2TuneText, _r2TuneText;
     private ControllerView? _pad;
     private readonly List<(Button Row, OutputMode Mode, Ellipse Ring, Ellipse Dot, TextBlock Title, TextBlock Hint)> _modeRows = new();
     private readonly List<(Button Button, Color Color)> _swatches = new();
@@ -101,7 +105,12 @@ public partial class MainWindow : Window
         var root = new Grid { ColumnDefinitions = new ColumnDefinitions("232,*") };
         root.Children.Add(BuildSidebar());
 
-        var main = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(32, 24, 32, 28) };
+        // Content is capped and centered so large or maximized windows keep their proportions.
+        var main = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(32, 24, 32, 28),
+            MaxWidth = 1440, HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
         Grid.SetColumn(main, 1);
         main.Children.Add(BuildTopBar());
         var page = BuildPage();
@@ -121,6 +130,7 @@ public partial class MainWindow : Window
         _l2Bar = _r2Bar = null; _l2Text = _r2Text = null; _lastButtonText = null;
         _gameList = null; _addGame = null; _profileList = null;
         _mapPad = null; _mapRows.Clear(); _profileChipText = null; _rumble = null;
+        _tuneLeft = _tuneRight = null; _l2TuneBar = _r2TuneBar = null; _l2TuneText = _r2TuneText = null;
     }
 
     private Control BuildSidebar()
@@ -250,18 +260,26 @@ public partial class MainWindow : Window
         Page.Home => BuildHome(),
         Page.Profiles => Scroll(BuildProfiles()),
         Page.Buttons => BuildButtons(),
+        Page.Sticks => BuildSticks(),
         Page.Settings => Scroll(BuildSettings()),
         Page.Help => Scroll(BuildHelp()),
         _ => BuildComingSoon(),
     };
 
-    private static ScrollViewer Scroll(Control c) => new() { Content = c, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private static ScrollViewer Scroll(Control c)
+    {
+        c.Margin = new Thickness(0, 0, 16, 0); // room for the scrollbar
+        return new() { Content = c, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    }
 
     // ===================================================================== home
 
     private Control BuildHome()
     {
-        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        // Fills the page up to 860px tall; past that it stays top-aligned instead of stretching the hero.
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), VerticalAlignment = VerticalAlignment.Top };
+        var host = new Panel { Children = { grid } };
+        host.SizeChanged += (_, e) => grid.Height = Math.Min(e.NewSize.Height, 860);
 
         // Warning banner (only shown when needed).
         _warnText = new TextBlock { FontSize = 13, Foreground = new SolidColorBrush(Color.Parse("#F8DC9A")), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -291,7 +309,7 @@ public partial class MainWindow : Window
         var live = BuildLiveInput();
         Grid.SetRow(live, 2);
         grid.Children.Add(live);
-        return grid;
+        return host;
     }
 
     private Control BuildHero()
@@ -886,7 +904,7 @@ public partial class MainWindow : Window
         header.Margin = new Thickness(0, 0, 12, 0);
         DockPanel.SetDock(header, Dock.Top);
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,20,460") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,20,420"), MaxHeight = 760, VerticalAlignment = VerticalAlignment.Top };
         grid.Children.Add(left);
         Grid.SetColumn(listCard, 2);
         grid.Children.Add(listCard);
@@ -909,6 +927,384 @@ public partial class MainWindow : Window
             row.Background = on ? RowPressed : Ui.SurfaceSunkenBrush;
             row.BorderBrush = on ? RowPressedLine : Ui.LineBrush;
         }
+    }
+
+    // ===================================================================== sticks & triggers page
+
+    private Control BuildSticks()
+    {
+        var svc = _service!;
+        var profile = svc.ActiveProfile;
+
+        var profiles = svc.Profiles;
+        var picker = new ComboBox { MinWidth = 200, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var p in profiles) picker.Items.Add(p.Name);
+        picker.SelectedIndex = profiles.ToList().FindIndex(p => p.Id == profile.Id);
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex < 0 || profiles[picker.SelectedIndex].Id == svc.ActiveProfile.Id) return;
+            svc.SetActive(profiles[picker.SelectedIndex]);
+            Dispatcher.UIThread.Post(() => ShowPage(Page.Sticks));
+        };
+        var reset = SmallButton(L.T("map.reset"), () => { svc.ResetTuning(svc.ActiveProfile); ShowPage(Page.Sticks); });
+        reset.VerticalAlignment = VerticalAlignment.Center;
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(0, 0, 0, 16) };
+        header.Children.Add(new TextBlock { Text = L.T("tune.editing"), FontSize = 14, Foreground = Ui.TextSecondaryBrush, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+        Grid.SetColumn(picker, 1);
+        picker.Margin = new Thickness(12, 0, 8, 0);
+        header.Children.Add(picker);
+        Grid.SetColumn(reset, 2);
+        header.Children.Add(reset);
+
+        _tuneLeft = new StickTuneView { Width = 196, Height = 196, FlowDirection = FlowDirection.LeftToRight, Settings = profile.Tuning.Left };
+        _tuneRight = new StickTuneView { Width = 196, Height = 196, FlowDirection = FlowDirection.LeftToRight, Settings = profile.Tuning.Right };
+
+        // Capped width keeps the sliders a comfortable length on wide windows.
+        var page = new StackPanel { Spacing = 16, MaxWidth = 1100, HorizontalAlignment = HorizontalAlignment.Left };
+        page.Children.Add(header);
+        page.Children.Add(BuildDriftCard());
+        page.Children.Add(StickCard("tune.left", _tuneLeft, profile, t => t.Left));
+        page.Children.Add(StickCard("tune.right", _tuneRight, profile, t => t.Right));
+        page.Children.Add(TriggersCard(profile));
+        return Scroll(page);
+    }
+
+    // ---- Fix drift: measure both sticks at rest, then center them and set the inner deadzone ----
+
+    private Button? _driftButton, _driftReset;
+    private TextBlock? _driftStatus;
+    private Border? _driftWarn;
+    private DispatcherTimer? _driftTimer;
+
+    private Control BuildDriftCard()
+    {
+        var svc = _service!;
+        _driftButton = new Button { Content = L.T("drift.fix") };
+        _driftButton.Classes.Add("primary");
+        _driftButton.Click += (_, _) => StartDriftFix();
+        _driftReset = SmallButton(L.T("drift.reset"), () => { svc.ResetCalibration(); UpdateDriftStatus(null); });
+        _driftStatus = new TextBlock { FontSize = 14, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap };
+        Tabular(_driftStatus);
+        var warnText = new TextBlock { Text = L.T("drift.tooStrong"), FontSize = 13, Foreground = new SolidColorBrush(Color.Parse("#F8DC9A")), TextWrapping = TextWrapping.Wrap };
+        _driftWarn = new Border
+        {
+            IsVisible = false, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(Ui.ControlRadius),
+            Background = new SolidColorBrush(Color.Parse("#2A2412")), BorderBrush = new SolidColorBrush(Color.Parse("#4A3D17")), BorderThickness = new Thickness(1),
+            Child = warnText,
+        };
+        UpdateDriftStatus(null);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { _driftButton, _driftReset } };
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        top.Children.Add(new StackPanel
+        {
+            Spacing = 4, Margin = new Thickness(0, 0, 16, 0),
+            Children =
+            {
+                new TextBlock { Text = L.T("drift.title"), FontSize = 17, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = L.T("drift.body"), FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap },
+            },
+        });
+        Grid.SetColumn(buttons, 1);
+        top.Children.Add(buttons);
+        return Ui.Card(new StackPanel { Spacing = 12, Children = { top, _driftStatus, _driftWarn } }, 24);
+    }
+
+    private void UpdateDriftStatus(string? text)
+    {
+        var svc = _service!;
+        var cal = svc.Calibration;
+        if (_driftStatus == null) return;
+        _driftStatus.Text = text ?? (cal == null || cal.IsZero
+            ? L.T("drift.none")
+            : L.F("drift.saved", Pct(Math.Sqrt(cal.LX * cal.LX + cal.LY * cal.LY)), Pct(Math.Sqrt(cal.RX * cal.RX + cal.RY * cal.RY))));
+        _driftReset!.IsEnabled = cal != null && _driftTimer == null;
+        _driftButton!.IsEnabled = svc.Connected && _driftTimer == null;
+    }
+
+    private void StartDriftFix()
+    {
+        var svc = _service!;
+        if (!svc.Connected || _driftTimer != null) return;
+        var samples = new List<PadState>();
+        var started = DateTime.UtcNow;
+        const double countdown = 3, sampling = 2.5;
+        _driftWarn!.IsVisible = false;
+        _driftTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _driftTimer.Tick += (_, _) =>
+        {
+            double t = (DateTime.UtcNow - started).TotalSeconds;
+            if (t < countdown)
+            {
+                UpdateDriftStatus(L.F("drift.countdown", (int)Math.Ceiling(countdown - t)));
+                return;
+            }
+            if (t < countdown + sampling)
+            {
+                samples.Add(svc.State);
+                UpdateDriftStatus(L.T("drift.measuring"));
+                return;
+            }
+            _driftTimer!.Stop();
+            _driftTimer = null;
+            FinishDriftFix(samples);
+        };
+        _driftTimer.Start();
+        UpdateDriftStatus(L.F("drift.countdown", 3));
+    }
+
+    private void FinishDriftFix(List<PadState> samples)
+    {
+        var svc = _service!;
+        if (samples.Count < 10 || !svc.Connected) { UpdateDriftStatus(L.T("drift.failed")); return; }
+
+        static (double Mx, double My, double Noise) Measure(IEnumerable<(double X, double Y)> pts)
+        {
+            var list = pts.ToList();
+            double mx = list.Average(p => p.X), my = list.Average(p => p.Y);
+            double noise = list.Max(p => Math.Sqrt((p.X - mx) * (p.X - mx) + (p.Y - my) * (p.Y - my)));
+            return (mx, my, noise);
+        }
+        var left = Measure(samples.Select(s => (Shaper.ToUnit(s.LX), Shaper.ToUnit(s.LY))));
+        var right = Measure(samples.Select(s => (Shaper.ToUnit(s.RX), Shaper.ToUnit(s.RY))));
+
+        svc.SaveCalibration(new StickCalibration
+        {
+            LX = left.Mx, LY = left.My, RX = right.Mx, RY = right.My,
+            LeftNoise = left.Noise, RightNoise = right.Noise, MeasuredAt = DateTime.Now,
+        });
+
+        // Inner deadzone just above the jitter (scaled like the centering does), capped at 20%.
+        const double margin = 0.03, cap = 0.20;
+        static double Needed(double noise, double mx, double my) => noise / (1 - Math.Min(0.5, Math.Max(Math.Abs(mx), Math.Abs(my)))) + margin;
+        double needL = Needed(left.Noise, left.Mx, left.My), needR = Needed(right.Noise, right.Mx, right.My);
+        double innerL = Math.Min(needL, cap), innerR = Math.Min(needR, cap);
+        svc.EditTuning(svc.ActiveProfile, t => { t.Left.Inner = innerL; t.Right.Inner = innerR; });
+
+        // Drift that needs more than the cap (or a far-off center) can't be hidden well.
+        bool tooStrong = needL > cap || needR > cap || Math.Max(Math.Abs(left.Mx), Math.Abs(left.My)) > 0.25 || Math.Max(Math.Abs(right.Mx), Math.Abs(right.My)) > 0.25;
+        if (_page != Page.Sticks) return;
+        ShowPage(Page.Sticks); // refresh sliders with the new deadzones
+        UpdateDriftStatus(L.F("drift.done", Pct(Math.Sqrt(left.Mx * left.Mx + left.My * left.My)), Pct(innerL),
+                                             Pct(Math.Sqrt(right.Mx * right.Mx + right.My * right.My)), Pct(innerR)));
+        _driftWarn!.IsVisible = tooStrong;
+    }
+
+    private Control StickCard(string titleKey, StickTuneView preview, Profile profile, Func<ProfileTuning, StickSettings> pick)
+    {
+        var svc = _service!;
+        var s = pick(profile.Tuning);
+        void Edit(Action<StickSettings> a) => svc.EditTuning(profile, t => a(pick(t)));
+
+        var exponent = SliderRow("tune.exponent", 0.3, 3.0, s.Exponent, v => v.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture), v => Edit(x => x.Exponent = v));
+        exponent.IsVisible = s.Curve == StickCurve.Custom;
+        var curve = Segmented(new[] { L.T("tune.linear"), L.T("tune.smooth"), L.T("tune.aggressive"), L.T("tune.custom") }, (int)s.Curve, i =>
+        {
+            Edit(x => x.Curve = (StickCurve)i);
+            exponent.IsVisible = i == (int)StickCurve.Custom;
+        });
+        var shape = Segmented(new[] { L.T("tune.radial"), L.T("tune.axial") }, s.Radial ? 0 : 1, i => Edit(x => x.Radial = i == 0));
+
+        var invX = new CheckBox { Content = L.T("tune.invertX"), IsChecked = s.InvertX };
+        invX.IsCheckedChanged += (_, _) => Edit(x => x.InvertX = invX.IsChecked == true);
+        var invY = new CheckBox { Content = L.T("tune.invertY"), IsChecked = s.InvertY };
+        invY.IsCheckedChanged += (_, _) => Edit(x => x.InvertY = invY.IsChecked == true);
+
+        var col1 = new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                SliderRow("tune.inner", 0, 0.5, s.Inner, Pct, v => Edit(x => x.Inner = v)),
+                SliderRow("tune.outer", 0.5, 1, s.Outer, Pct, v => Edit(x => x.Outer = v)),
+                SliderRow("tune.anti", 0, 0.4, s.AntiDeadzone, Pct, v => Edit(x => x.AntiDeadzone = v)),
+                SliderRow("tune.sens", 0.5, 2, s.Sensitivity, Pct, v => Edit(x => x.Sensitivity = v)),
+            },
+        };
+        var col2 = new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                Labeled("tune.curve", curve),
+                exponent,
+                Labeled("tune.shape", shape),
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20, Children = { invX, invY } },
+            },
+        };
+
+        var previewCol = new StackPanel
+        {
+            Spacing = 10, Margin = new Thickness(0, 0, 28, 0),
+            Children =
+            {
+                preview,
+                Legend(),
+            },
+        };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,24,*") };
+        grid.Children.Add(previewCol);
+        Grid.SetColumn(col1, 1);
+        grid.Children.Add(col1);
+        Grid.SetColumn(col2, 3);
+        grid.Children.Add(col2);
+
+        return Ui.Card(new StackPanel
+        {
+            Spacing = 16,
+            Children = { new TextBlock { Text = L.T(titleKey), FontSize = 17, FontWeight = FontWeight.SemiBold }, grid },
+        }, 24);
+    }
+
+    private static Control Legend()
+    {
+        static Control Item(Control mark, string text) => new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6,
+            Children = { mark, new TextBlock { Text = text, FontSize = 12, Foreground = Ui.TextSecondaryBrush, VerticalAlignment = VerticalAlignment.Center } },
+        };
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center,
+            Children =
+            {
+                Item(new Ellipse { Width = 10, Height = 10, Stroke = Ui.TextSecondaryBrush, StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center }, L.T("tune.raw")),
+                Item(new Ellipse { Width = 10, Height = 10, Fill = Ui.AccentBrush, VerticalAlignment = VerticalAlignment.Center }, L.T("tune.out")),
+            },
+        };
+    }
+
+    private Control TriggersCard(Profile profile)
+    {
+        var svc = _service!;
+        Control One(string name, Func<ProfileTuning, TriggerSettings> pick, out BarView bar, out TextBlock text)
+        {
+            var s = pick(profile.Tuning);
+            void Edit(Action<TriggerSettings> a) => svc.EditTuning(profile, t => a(pick(t)));
+            bar = new BarView { Height = 12, FlowDirection = FlowDirection.LeftToRight };
+            text = new TextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, MinWidth = 110, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Tabular(text);
+            var at = SliderRow("tune.digitalAt", 0.05, 1, s.DigitalAt, Pct, v => Edit(x => x.DigitalAt = v));
+            at.IsVisible = s.Digital;
+            var start = SliderRow("tune.start", 0, 0.5, s.Start, Pct, v => Edit(x => x.Start = v));
+            var end = SliderRow("tune.end", 0.5, 1, s.End, Pct, v => Edit(x => x.End = v));
+            start.IsEnabled = end.IsEnabled = !s.Digital;
+            var digital = new CheckBox { Content = L.T("tune.digital"), IsChecked = s.Digital };
+            digital.IsCheckedChanged += (_, _) =>
+            {
+                bool on = digital.IsChecked == true;
+                Edit(x => x.Digital = on);
+                at.IsVisible = on;
+                start.IsEnabled = end.IsEnabled = !on;
+            };
+            var barRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            bar.VerticalAlignment = VerticalAlignment.Center;
+            barRow.Children.Add(bar);
+            Grid.SetColumn(text, 1);
+            text.Margin = new Thickness(12, 0, 0, 0);
+            barRow.Children.Add(text);
+            return new StackPanel
+            {
+                Spacing = 14,
+                Children = { new TextBlock { Text = name, FontSize = 15, FontWeight = FontWeight.SemiBold }, barRow, start, end, digital, at },
+            };
+        }
+
+        var l2 = One("L2", t => t.L2, out _l2TuneBar, out _l2TuneText);
+        var r2 = One("R2", t => t.R2, out _r2TuneBar, out _r2TuneText);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,40,*") };
+        grid.Children.Add(l2);
+        Grid.SetColumn(r2, 2);
+        grid.Children.Add(r2);
+        return Ui.Card(new StackPanel
+        {
+            Spacing = 16,
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        new TextBlock { Text = L.T("tune.triggers"), FontSize = 17, FontWeight = FontWeight.SemiBold },
+                        new TextBlock { Text = L.T("tune.triggersHint"), FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap },
+                    },
+                },
+                grid,
+            },
+        }, 24);
+    }
+
+    private static string Pct(double v) => $"{Math.Round(v * 100)}%";
+
+    private static Control SliderRow(string key, double min, double max, double value, Func<double, string> fmt, Action<double> set)
+    {
+        var valueText = new TextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, Text = fmt(value), VerticalAlignment = VerticalAlignment.Center };
+        Tabular(valueText);
+        var slider = new Slider
+        {
+            Minimum = min, Maximum = max, Value = Math.Clamp(value, min, max), SmallChange = (max - min) / 100, LargeChange = (max - min) / 10,
+            Margin = new Thickness(0, -6, 0, -6),
+        };
+        Avalonia.Automation.AutomationProperties.SetName(slider, L.T(key));
+        slider.ValueChanged += (_, e) => { valueText.Text = fmt(e.NewValue); set(e.NewValue); };
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        top.Children.Add(new TextBlock { Text = L.T(key), FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(valueText, 1);
+        top.Children.Add(valueText);
+        return new StackPanel { Spacing = 2, Children = { top, slider } };
+    }
+
+    private static Control Labeled(string key, Control c) => new StackPanel
+    {
+        Spacing = 8, Children = { new TextBlock { Text = L.T(key), FontSize = 14 }, c },
+    };
+
+    private static Control Segmented(string[] labels, int selected, Action<int> onPick)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var buttons = new List<ToggleButton>();
+        for (int i = 0; i < labels.Length; i++)
+        {
+            var b = new ToggleButton { Content = labels[i], IsChecked = i == selected, FontSize = 13, Padding = new Thickness(12, 7) };
+            b.Classes.Add("seg");
+            int index = i;
+            b.Click += (_, _) =>
+            {
+                foreach (var other in buttons) other.IsChecked = other == b;
+                onPick(index);
+            };
+            buttons.Add(b);
+            panel.Children.Add(b);
+        }
+        return new Border
+        {
+            Background = Ui.SurfaceSunkenBrush, BorderBrush = Ui.LineBrush, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14), Padding = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Left, Child = panel,
+        };
+    }
+
+    private void RefreshSticks(PadService svc, PadState st)
+    {
+        var t = svc.ActiveProfile.Tuning;
+        var cal = svc.Calibration;
+        _tuneLeft!.RawX = st.LX; _tuneLeft.RawY = st.LY; _tuneLeft.Settings = t.Left;
+        _tuneLeft.OffX = cal?.LX ?? 0; _tuneLeft.OffY = cal?.LY ?? 0; _tuneLeft.InvalidateVisual();
+        _tuneRight!.RawX = st.RX; _tuneRight.RawY = st.RY; _tuneRight.Settings = t.Right;
+        _tuneRight.OffX = cal?.RX ?? 0; _tuneRight.OffY = cal?.RY ?? 0; _tuneRight.InvalidateVisual();
+        if (_driftButton != null && _driftTimer == null) _driftButton.IsEnabled = svc.Connected;
+        RefreshTrigger(_l2TuneBar!, _l2TuneText!, st.L2, t.L2);
+        RefreshTrigger(_r2TuneBar!, _r2TuneText!, st.R2, t.R2);
+    }
+
+    private static void RefreshTrigger(BarView bar, TextBlock text, byte raw, TriggerSettings s)
+    {
+        byte output = Shaper.Trigger(raw, s);
+        bar.Ghost = raw;
+        bar.Value = output;
+        bar.Marks = s.Digital ? new[] { s.DigitalAt } : s.Start > 0 || s.End < 1 ? new[] { s.Start, s.End } : null;
+        bar.InvalidateVisual();
+        text.Text = $"{raw * 100 / 255}% → {output * 100 / 255}%";
     }
 
     private Control BuildSettings()
@@ -1037,6 +1433,7 @@ public partial class MainWindow : Window
         if (_page == Page.Home && _heroTitle != null) RefreshHome(svc, st, set);
         if (_page == Page.Profiles && _addGame != null) RefreshProfiles(svc);
         if (_page == Page.Buttons && _mapPad != null) RefreshButtons(svc, st);
+        if (_page == Page.Sticks && _tuneLeft != null) RefreshSticks(svc, st);
     }
 
     private void RefreshHome(PadService svc, PadState st, Settings set)

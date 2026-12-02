@@ -15,10 +15,13 @@ public sealed class Profile
     public byte Blue { get; set; } = 0xFF;
     /// <summary>PadButton name -> target ("off", "pad:Circle", "key:65", "mouse:Left"). Missing means unchanged.</summary>
     public Dictionary<string, string> Map { get; set; } = new();
+    /// <summary>Stick and trigger shaping.</summary>
+    public ProfileTuning Tuning { get; set; } = new();
 
     public Profile Clone(string name) => new()
     {
         Name = name, Mode = Mode, Red = Red, Green = Green, Blue = Blue, Map = new Dictionary<string, string>(Map),
+        Tuning = Tuning.Clone(),
     };
 }
 
@@ -43,6 +46,8 @@ public sealed class Settings
     public string? ActiveProfileId { get; set; }
     public List<Profile> Profiles { get; set; } = new();
     public List<GameRule> Games { get; set; } = new();
+    /// <summary>Stick drift correction per physical controller (keyed by its serial or path).</summary>
+    public Dictionary<string, StickCalibration> Calibrations { get; set; } = new();
 
     // Fields from older versions (one global mode and color). Read once, then dropped.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public OutputMode? Mode { get; set; }
@@ -85,6 +90,13 @@ public sealed class Settings
             if (!Profiles.Contains(def)) Profiles.Insert(0, def);
         }
         Mode = null; Red = Green = Blue = null;
+        Calibrations ??= new();
+        foreach (var p in Profiles)
+        {
+            p.Map ??= new();
+            p.Tuning ??= new();
+            p.Tuning.Left ??= new(); p.Tuning.Right ??= new(); p.Tuning.L2 ??= new(); p.Tuning.R2 ??= new();
+        }
 
         if (fresh && Games.Count == 0)
             Games.Add(new GameRule { Exe = "GTAIV.exe", Mode = OutputMode.Xbox });

@@ -20,6 +20,9 @@ public sealed class DualSenseDevice : IDisposable
     public string Path => _hid.DevicePath;
     public bool IsEdge => _hid.ProductID == 0x0DF2;
 
+    /// <summary>Stable id for this controller: its serial (the Bluetooth MAC) when Windows reports one, else the device path.</summary>
+    public string Id { get; } = "";
+
     /// <summary>Raised on the reader thread for every input report.</summary>
     public event Action<PadState>? StateChanged;
     public event Action? Disconnected;
@@ -29,6 +32,9 @@ public sealed class DualSenseDevice : IDisposable
         _hid = hid;
         _stream = stream;
         Exclusive = exclusive;
+        string serial = "";
+        try { serial = hid.GetSerialNumber() ?? ""; } catch { }
+        Id = serial.Trim().Length >= 6 ? "sn:" + serial.Trim().ToUpperInvariant() : "path:" + hid.DevicePath.ToLowerInvariant();
         Connection = hid.GetMaxInputReportLength() >= 78 ? ConnectionKind.Bluetooth : ConnectionKind.Usb;
         _stream.ReadTimeout = Timeout.Infinite;
 

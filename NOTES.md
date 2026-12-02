@@ -23,7 +23,17 @@ Last updated: 2026-12-02.
 - Buttons page: 19 inputs (face, D-pad, L1/R1/L2/R2 as digital, L3/R3, Create, Options, PS, touchpad click, mute). Each maps to the same button, Disabled, another pad button, a mouse button or a keyboard key. It shows the live controller and highlights the row of any input you press. "Reset to default" clears the map.
 - Input path (`Core/Mapping.cs`): `Remapper.Apply` runs on the reader thread before `IVirtualPad.Update`. An empty map is a passthrough. L2/R2 count as pressed above 40/255; a remapped trigger stops sending its analog value, and a trigger used as a target sends 255. Keyboard and mouse go out through `SendInput`, only on changes, using scan codes (virtual keys for media keys). Held keys are released when the profile changes or the pad disconnects.
 
+## Step 3: sticks, triggers, drift and large windows (2026-12-02)
+- Sticks & triggers page (per profile, in `Profile.Tuning`):
+  - Each stick has inner deadzone, outer limit, anti-deadzone, sensitivity, curve (Linear / Smooth x^2 / Aggressive x^0.6 / Custom exponent), radial or axial deadzone, and invert X/Y. A live square preview shows the raw ring and the processed dot plus the deadzone guides.
+  - Each trigger has start deadzone, full-press point, and "act as a button" at X%. A live bar shows raw (gray) against output (blue).
+  - Slider changes apply at once; the file saves 400 ms after the last change.
+- Fix drift: a 3 s countdown, then about 2.5 s of samples at rest. Saves the per-stick center offset per controller (`Settings.Calibrations`, keyed by HID serial/MAC, else device path) and sets each stick's inner deadzone to noise + 3%, capped at 20%. A warning appears when the needed deadzone is over the cap or the offset is over 25%. "Reset calibration" removes the offset only. Software only, nothing is written to the controller.
+- Input path order: calibration (center + rescale so the full range still reaches ±1) → deadzones/curve → button map → virtual pad and keyboard/mouse. The defaults are an exact passthrough (checked in the preview harness).
+- Large windows: main content is capped at 1440 px and centered, the controller drawing at 680 px wide, the Home grid at 860 px tall, the Buttons map panel at 420 px, and the Sticks page at 1100 px. Checked at 1280x800, 1600x900 and 2000x1100.
+
 ## Code map
+- `src/Yad/Core/Tuning.cs`: StickSettings, TriggerSettings, StickCalibration, Shaper.
 - `src/Yad/Core/Settings.cs`: Settings, Profile, GameRule, load/migrate/save.
 - `src/Yad/Core/Mapping.cs`: PadButton, MapTarget, Remapper, InputInjector (SendInput).
 - `src/Yad/Core/Strings.cs`: all UI text (en/ar), `L.T(key)`.
@@ -32,8 +42,7 @@ Last updated: 2026-12-02.
 - `src/Yad/Views/ControllerView.cs`, `InputViews.cs`: the controller drawing, stick dot and trigger bars.
 
 ## Next steps
-1. Stick deadzones and trigger curves (Sticks & triggers page).
-2. Gyro and touchpad: pass them to the DS4 through the raw extended report, and add a touchpad-as-mouse option.
+1. Gyro and touchpad: pass them to the DS4 through the raw extended report, and add a touchpad-as-mouse option.
 3. DualSense adaptive triggers.
 4. Maybe: mapping sticks to keys (WASD), turbo, and a search box in the key dropdown.
 

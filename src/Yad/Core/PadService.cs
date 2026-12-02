@@ -19,6 +19,8 @@ public sealed class PadService : IDisposable
 
     // Input path (reader thread): remap, then pad + keyboard/mouse.
     private volatile Remapper _remapper = new(null);
+    private volatile Shaper _shaper = new(null);
+    private Timer? _saveTimer;
     private readonly InputInjector _injector = new();
     private readonly HashSet<int> _held = new();
     private readonly object _injectLock = new();
@@ -65,6 +67,7 @@ public sealed class PadService : IDisposable
         Settings.Save();
         _activeMode = EffectiveProfile.Mode;
         _remapper = new Remapper(EffectiveProfile.Map);
+        _shaper = new Shaper(EffectiveProfile.Tuning, Calibration);
         try { _vigem = new ViGEmClient(); }
         catch { DriverMissing = true; }
         _scanTimer = new Timer(_ => Scan(), null, 0, 2000);
@@ -181,13 +184,59 @@ public sealed class PadService : IDisposable
         Changed();
     }
 
+    /// <summary>Edits stick/trigger shaping. Takes effect at once; the file is saved shortly after (sliders fire often).</summary>
+    public void EditTuning(Profile p, Action<ProfileTuning> edit)
+    {
+        lock (Settings) edit(p.Tuning);
+        if (EffectiveProfile.Id == p.Id)
+        {
+            Shaper s;
+            lock (Settings) s = new Shaper(p.Tuning, Calibration);
+            _shaper = s;
+        }
+        _saveTimer ??= new Timer(_ => Settings.Save());
+        _saveTimer.Change(400, Timeout.Infinite);
+    }
+
+    // ---- Stick drift (per physical controller, software only) ----
+
+    /// <summary>Id of the connected controller, or null.</summary>
+    public string? DeviceId => _device?.Id ?? (PreviewConnected ? "preview" : null);
+
+    /// <summary>Drift correction for the connected controller, or null.</summary>
+    public StickCalibration? Calibration
+    {
+        get { var id = DeviceId; lock (Settings) return id != null && Settings.Calibrations.TryGetValue(id, out var c) ? c : null; }
+    }
+
+    /// <summary>Saves the measured rest positions for the connected controller and applies them.</summary>
+    public void SaveCalibration(StickCalibration cal)
+    {
+        var id = DeviceId;
+        if (id == null) return;
+        lock (Settings) Settings.Calibrations[id] = cal;
+        Changed();
+    }
+
+    public void ResetCalibration()
+    {
+        var id = DeviceId;
+        if (id == null) return;
+        lock (Settings) Settings.Calibrations.Remove(id);
+        Changed();
+    }
+
+    public void ResetTuning(Profile p) => EditTuning(p, t => { t.Left = new(); t.Right = new(); t.L2 = new(); t.R2 = new(); });
+
     /// <summary>Applies the effective profile: mode (reopens the pad if it changed), light and button map.</summary>
     private void Reapply()
     {
         var p = EffectiveProfile;
         Remapper map;
-        lock (Settings) map = new Remapper(p.Map);
+        Shaper shaper;
+        lock (Settings) { map = new Remapper(p.Map); shaper = new Shaper(p.Tuning, Calibration); }
         _remapper = map;
+        _shaper = shaper;
         lock (_injectLock) _injector.ReleaseAll();
         _device?.SetLightbar(p.Red, p.Green, p.Blue);
         ApplyMode(p.Mode);
@@ -214,6 +263,7 @@ public sealed class PadService : IDisposable
                 _device = dev;
                 var p = EffectiveProfile;
                 dev.SetLightbar(p.Red, p.Green, p.Blue);
+                lock (Settings) _shaper = new Shaper(p.Tuning, Calibration); // this pad's drift correction
                 CreateVirtual();
                 return;
             }
@@ -243,14 +293,16 @@ public sealed class PadService : IDisposable
     {
         lock (_lock) _state = s;
         var map = _remapper;
+        // Shaping first (deadzones, curves), then the button map.
+        var shaped = _shaper.Apply(s);
         if (map.IsIdentity && _held.Count == 0)
         {
-            try { _virtual?.Update(s); } catch { }
+            try { _virtual?.Update(shaped); } catch { }
             return;
         }
         lock (_injectLock)
         {
-            var o = map.Apply(s, _held);
+            var o = map.Apply(shaped, _held);
             try { _virtual?.Update(o); } catch { }
             try { _injector.Sync(_held); } catch { }
         }
@@ -359,6 +411,7 @@ public sealed class PadService : IDisposable
     {
         _gameTimer.Dispose();
         _scanTimer.Dispose();
+        if (_saveTimer != null) { _saveTimer.Dispose(); Settings.Save(); }
         OnDisconnected();
         _vigem?.Dispose();
     }

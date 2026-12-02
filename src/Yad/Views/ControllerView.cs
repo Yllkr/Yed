@@ -15,6 +15,7 @@ public sealed class ControllerView : Control
     public bool Connected { get; set; }
     public Color Lightbar { get; set; } = Color.FromRgb(0x4C, 0x8D, 0xFF);
     public Color Accent { get; set; } = Color.FromRgb(0x4C, 0x8D, 0xFF);
+    public double MaxDrawWidth { get; set; } = 680;
 
     // Outer shell with both grips.
     private static readonly Geometry Body = Geometry.Parse(
@@ -45,7 +46,8 @@ public sealed class ControllerView : Control
 
     public override void Render(DrawingContext ctx)
     {
-        double scale = Math.Min(Bounds.Width / W, Bounds.Height / H);
+        // Never wider than MaxDrawWidth, so big windows don't blow the drawing up.
+        double scale = Math.Min(Math.Min(Bounds.Width / W, Bounds.Height / H), MaxDrawWidth / W);
         double dx = (Bounds.Width - W * scale) / 2, dy = (Bounds.Height - H * scale) / 2;
         using var _t = ctx.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(dx, dy));
         using var _o = ctx.PushOpacity(Connected ? 1.0 : 0.5);
