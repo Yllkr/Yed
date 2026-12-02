@@ -32,7 +32,18 @@ Last updated: 2026-12-02.
 - Input path order: calibration (center + rescale so the full range still reaches ±1) → deadzones/curve → button map → virtual pad and keyboard/mouse. The defaults are an exact passthrough (checked in the preview harness).
 - Large windows: main content is capped at 1440 px and centered, the controller drawing at 680 px wide, the Home grid at 860 px tall, the Buttons map panel at 420 px, and the Sticks page at 1100 px. Checked at 1280x800, 1600x900 and 2000x1100.
 
+## Step 4: gyro and touchpad (2026-12-02)
+- Parsing (`DualSenseProtocol`): gyro pitch/yaw/roll at o+15 (int16 LE) and two touch points at o+32 / o+36 ([inactive bit + id][x lo][x hi|y lo][y hi], 1920x1080). Gyro is calibrated from feature report 0x05 like Linux hid-playstation: deg/s = (raw - bias) * (speed+ + speed-) / (plus - minus). The report is now read on USB too. If it can't be read, raw/16.4 is used.
+- `Core/Motion.cs` (per profile in `Profile.Motion`, off by default):
+  - Gyro modes: Off, Mouse (12 px per degree x sensitivity, sub-pixel carry) or Right stick (full tilt at 150 deg/s, added to the real stick).
+  - Gyro activation: Always, While holding a button (default L2), or Toggle.
+  - Gyro tuning: sensitivity X/Y, invert, smoothing (EMA), deadzone in deg/s. "Recenter" averages about 0.5 s at rest as the new zero.
+  - Touchpad modes: Normal, Mouse (one finger moves with acceleration, click is left, two-finger click is right, two-finger slide scrolls) or Two buttons (left/right half click maps to any pad button, key or mouse button).
+- Runs on the reader thread after the button map. Mouse goes out through `SendInput` (relative move and wheel). With everything off, the fast passthrough path is unchanged.
+- Not verified on hardware: the gyro axis signs (turn right means positive X, tilt up means up) come from the driver layout. If a direction is reversed, flip the default sign in `MotionProcessor.Gyro` or use Invert.
+
 ## Code map
+- `src/Yad/Core/Motion.cs`: GyroSettings, TouchSettings, MotionProcessor.
 - `src/Yad/Core/Tuning.cs`: StickSettings, TriggerSettings, StickCalibration, Shaper.
 - `src/Yad/Core/Settings.cs`: Settings, Profile, GameRule, load/migrate/save.
 - `src/Yad/Core/Mapping.cs`: PadButton, MapTarget, Remapper, InputInjector (SendInput).
@@ -42,8 +53,8 @@ Last updated: 2026-12-02.
 - `src/Yad/Views/ControllerView.cs`, `InputViews.cs`: the controller drawing, stick dot and trigger bars.
 
 ## Next steps
-1. Gyro and touchpad: pass them to the DS4 through the raw extended report, and add a touchpad-as-mouse option.
-3. DualSense adaptive triggers.
+1. Pass gyro and touchpad through to the virtual DS4 (raw extended report) for games that read DS4 motion.
+2. DualSense adaptive triggers.
 4. Maybe: mapping sticks to keys (WASD), turbo, and a search box in the key dropdown.
 
 ## Building

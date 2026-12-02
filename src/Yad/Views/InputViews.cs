@@ -87,6 +87,65 @@ public sealed class StickTuneView : Control
     }
 }
 
+/// <summary>Gyro preview: a dot pushed from the center by the current rotation (edge = 200 deg/s).</summary>
+public sealed class GyroView : Control
+{
+    public double X { get; set; }
+    public double Y { get; set; }
+    public bool Active { get; set; }
+    public bool Enabled { get; set; }
+
+    public override void Render(DrawingContext ctx)
+    {
+        double size = Math.Min(Bounds.Width, Bounds.Height);
+        var box = new Rect((Bounds.Width - size) / 2, (Bounds.Height - size) / 2, size, size);
+        ctx.DrawRectangle(Ui.SurfaceSunkenBrush, new Pen(Ui.LineBrush, 1), box, 14, 14);
+        var c = box.Center;
+        double r = size / 2 - 12;
+        var grid = new Pen(new SolidColorBrush(Ui.Line, 0.7), 1, new DashStyle(new double[] { 2, 4 }, 0));
+        ctx.DrawLine(grid, new Point(box.Left + 8, c.Y), new Point(box.Right - 8, c.Y));
+        ctx.DrawLine(grid, new Point(c.X, box.Top + 8), new Point(c.X, box.Bottom - 8));
+        ctx.DrawEllipse(null, new Pen(Ui.LineBrush, 1), c, r, r);
+        if (!Enabled) return;
+        double px = Math.Clamp(X / 200, -1, 1), py = Math.Clamp(Y / 200, -1, 1);
+        var p = new Point(c.X + px * r, c.Y + py * r);
+        ctx.DrawLine(new Pen(new SolidColorBrush(Ui.Accent, Active ? 0.6 : 0.25), 2), c, p);
+        ctx.DrawEllipse(new SolidColorBrush(Ui.Accent, 0.25), null, p, 12, 12);
+        ctx.DrawEllipse(Active ? Ui.AccentBrush : Ui.TextSecondaryBrush, null, p, 6, 6);
+    }
+}
+
+/// <summary>Touchpad preview (1920x1080): finger dots, and the halves in split mode.</summary>
+public sealed class TouchView : Control
+{
+    public Yad.Core.PadState State { get; set; }
+    public bool Split { get; set; }
+
+    public override void Render(DrawingContext ctx)
+    {
+        double w = Bounds.Width, h = Math.Min(Bounds.Height, w * 9 / 16);
+        w = h * 16 / 9;
+        var box = new Rect((Bounds.Width - w) / 2, (Bounds.Height - h) / 2, w, h);
+        bool pressed = State.Touchpad;
+        ctx.DrawRectangle(pressed ? new SolidColorBrush(Color.Parse("#16264A")) : Ui.SurfaceSunkenBrush,
+            new Pen(pressed ? Ui.AccentBrush : Ui.LineBrush, pressed ? 1.5 : 1), box, 14, 14);
+        if (Split)
+        {
+            var pen = new Pen(new SolidColorBrush(Ui.TextSecondary, 0.5), 1, new DashStyle(new double[] { 4, 4 }, 0));
+            ctx.DrawLine(pen, new Point(box.Center.X, box.Top + 8), new Point(box.Center.X, box.Bottom - 8));
+        }
+        void Finger(bool on, short x, short y)
+        {
+            if (!on) return;
+            var p = new Point(box.Left + x / 1920.0 * w, box.Top + y / 1080.0 * h);
+            ctx.DrawEllipse(new SolidColorBrush(Ui.Accent, 0.25), null, p, 16, 16);
+            ctx.DrawEllipse(Ui.AccentBrush, null, p, 7, 7);
+        }
+        Finger(State.Touch1, State.Touch1X, State.Touch1Y);
+        Finger(State.Touch2, State.Touch2X, State.Touch2Y);
+    }
+}
+
 /// <summary>One horizontal trigger bar, filled by how far it is pressed.</summary>
 public sealed class BarView : Control
 {

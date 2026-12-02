@@ -10,7 +10,7 @@ public static class DualSenseProtocol
     public const int VendorSony = 0x054C;
     public static readonly int[] ProductIds = { 0x0CE6 /* DualSense */, 0x0DF2 /* DualSense Edge */ };
 
-    public static bool TryParse(ReadOnlySpan<byte> r, ConnectionKind kind, ref PadState s)
+    public static bool TryParse(ReadOnlySpan<byte> r, ConnectionKind kind, ref PadState s, MotionCalibration? cal = null)
     {
         if (r.Length < 10) return false;
 
@@ -32,12 +32,30 @@ public static class DualSenseProtocol
         s.L2 = r[o + 4]; s.R2 = r[o + 5];
         ParseButtons(r[o + 7], r[o + 8], r[o + 9], ref s);
 
+        // Gyro (pitch, yaw, roll) at o+15, little-endian int16, calibrated to deg/s.
+        var c = cal ?? MotionCalibration.Default;
+        s.GyroPitch = c.Pitch(BitConverter.ToInt16(r.Slice(o + 15, 2)));
+        s.GyroYaw = c.Yaw(BitConverter.ToInt16(r.Slice(o + 17, 2)));
+        s.GyroRoll = c.Roll(BitConverter.ToInt16(r.Slice(o + 19, 2)));
+        s.HasMotion = true;
+
+        // Two touch points at o+32: [id/inactive bit][x lo][x hi | y lo][y hi].
+        ReadTouch(r.Slice(o + 32, 4), out s.Touch1, out s.Touch1X, out s.Touch1Y);
+        ReadTouch(r.Slice(o + 36, 4), out s.Touch2, out s.Touch2X, out s.Touch2Y);
+
         byte status = r[o + 52];
         int level = status & 0x0F;
         int charge = status >> 4;            // 0 discharging, 1 charging, 2 full
         s.Charging = charge == 1;
         s.BatteryPercent = charge == 2 ? 100 : Math.Min(level * 10 + 5, 100);
         return true;
+    }
+
+    private static void ReadTouch(ReadOnlySpan<byte> p, out bool down, out short x, out short y)
+    {
+        down = (p[0] & 0x80) == 0;
+        x = (short)(p[1] | ((p[2] & 0x0F) << 8));
+        y = (short)((p[2] >> 4) | (p[3] << 4));
     }
 
     private static void ParseButtons(byte b0, byte b1, byte b2, ref PadState s)
@@ -102,6 +120,41 @@ public static class DualSenseProtocol
         }
         return buf;
     }
+}
+
+/// <summary>
+/// Gyro calibration from feature report 0x05 (layout as in the Linux hid-playstation driver):
+/// deg/s = (raw - bias) * (speedPlus + speedMinus) / (plus - minus).
+/// </summary>
+public sealed class MotionCalibration
+{
+    private readonly int[] _bias = new int[3];
+    private readonly double[] _scale = new double[3];
+
+    /// <summary>Used when the report can't be read: nominal ±2000 deg/s range.</summary>
+    public static readonly MotionCalibration Default = new(new[] { 0, 0, 0 }, new[] { 1 / 16.4, 1 / 16.4, 1 / 16.4 });
+
+    private MotionCalibration(int[] bias, double[] scale) { _bias = bias; _scale = scale; }
+
+    public static MotionCalibration Parse(byte[] f)
+    {
+        if (f.Length < 23 || f[0] != 0x05) return Default;
+        short S(int i) => BitConverter.ToInt16(f, i);
+        int[] bias = { S(1), S(3), S(5) };
+        int pitchPlus = S(7), pitchMinus = S(9), yawPlus = S(11), yawMinus = S(13), rollPlus = S(15), rollMinus = S(17);
+        int speed2x = S(19) + S(21);
+        double Scale(int plus, int minus)
+        {
+            int d = plus - minus;
+            double v = d != 0 && speed2x > 0 ? (double)speed2x / d : 1 / 16.4;
+            return Math.Abs(v) is > 0.01 and < 1 ? v : 1 / 16.4; // reject nonsense
+        }
+        return new MotionCalibration(bias, new[] { Scale(pitchPlus, pitchMinus), Scale(yawPlus, yawMinus), Scale(rollPlus, rollMinus) });
+    }
+
+    public float Pitch(short raw) => (float)((raw - _bias[0]) * _scale[0]);
+    public float Yaw(short raw) => (float)((raw - _bias[1]) * _scale[1]);
+    public float Roll(short raw) => (float)((raw - _bias[2]) * _scale[2]);
 }
 
 public static class Crc32

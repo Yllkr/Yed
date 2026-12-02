@@ -130,6 +130,7 @@ public partial class MainWindow : Window
         _l2Bar = _r2Bar = null; _l2Text = _r2Text = null; _lastButtonText = null;
         _gameList = null; _addGame = null; _profileList = null;
         _mapPad = null; _mapRows.Clear(); _profileChipText = null; _rumble = null;
+        _gyroView = null; _gyroStatus = null; _touchView = null;
         _tuneLeft = _tuneRight = null; _l2TuneBar = _r2TuneBar = null; _l2TuneText = _r2TuneText = null;
     }
 
@@ -261,6 +262,7 @@ public partial class MainWindow : Window
         Page.Profiles => Scroll(BuildProfiles()),
         Page.Buttons => BuildButtons(),
         Page.Sticks => BuildSticks(),
+        Page.Gyro => BuildGyro(),
         Page.Settings => Scroll(BuildSettings()),
         Page.Help => Scroll(BuildHelp()),
         _ => BuildComingSoon(),
@@ -1239,7 +1241,8 @@ public partial class MainWindow : Window
 
     private static Control SliderRow(string key, double min, double max, double value, Func<double, string> fmt, Action<double> set)
     {
-        var valueText = new TextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, Text = fmt(value), VerticalAlignment = VerticalAlignment.Center };
+        // Values like "1.0°/s" and "45%" stay left-to-right in Arabic too.
+        var valueText = new TextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, Text = fmt(value), VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
         Tabular(valueText);
         var slider = new Slider
         {
@@ -1305,6 +1308,180 @@ public partial class MainWindow : Window
         bar.Marks = s.Digital ? new[] { s.DigitalAt } : s.Start > 0 || s.End < 1 ? new[] { s.Start, s.End } : null;
         bar.InvalidateVisual();
         text.Text = $"{raw * 100 / 255}% → {output * 100 / 255}%";
+    }
+
+    // ===================================================================== gyro & touchpad page
+
+    private GyroView? _gyroView;
+    private TextBlock? _gyroStatus;
+    private TouchView? _touchView;
+
+    private Control BuildGyro()
+    {
+        var svc = _service!;
+        var profile = svc.ActiveProfile;
+        var m = profile.Motion;
+        void Edit(Action<MotionSettings> a, bool rebuild = false)
+        {
+            svc.EditMotion(profile, a);
+            if (rebuild) Dispatcher.UIThread.Post(() => ShowPage(Page.Gyro));
+        }
+
+        // Header: which profile, reset.
+        var profiles = svc.Profiles;
+        var picker = new ComboBox { MinWidth = 200, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0) };
+        foreach (var p in profiles) picker.Items.Add(p.Name);
+        picker.SelectedIndex = profiles.ToList().FindIndex(p => p.Id == profile.Id);
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex < 0 || profiles[picker.SelectedIndex].Id == svc.ActiveProfile.Id) return;
+            svc.SetActive(profiles[picker.SelectedIndex]);
+            Dispatcher.UIThread.Post(() => ShowPage(Page.Gyro));
+        };
+        var reset = SmallButton(L.T("map.reset"), () => Edit(x => { x.Gyro = new(); x.Touch = new(); }, true));
+        reset.VerticalAlignment = VerticalAlignment.Center;
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(0, 0, 0, 16) };
+        header.Children.Add(new TextBlock { Text = L.T("gyro.editing"), FontSize = 14, Foreground = Ui.TextSecondaryBrush, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+        Grid.SetColumn(picker, 1); header.Children.Add(picker);
+        Grid.SetColumn(reset, 2); header.Children.Add(reset);
+
+        // ---- Gyro card
+        var g = m.Gyro;
+        _gyroView = new GyroView { Width = 196, Height = 196, FlowDirection = FlowDirection.LeftToRight };
+        _gyroStatus = new TextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap, MaxWidth = 196, TextAlignment = TextAlignment.Center };
+        var recenter = SmallButton(L.T("gyro.recenter"), () => svc.RecenterGyro());
+        ToolTip.SetTip(recenter, L.T("gyro.recenterTip"));
+        recenter.HorizontalAlignment = HorizontalAlignment.Center;
+        recenter.IsEnabled = g.Mode != GyroMode.Off;
+        var preview = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 28, 0), Children = { _gyroView, _gyroStatus, recenter } };
+
+        var modeSeg = Segmented(new[] { L.T("gyro.off"), L.T("gyro.mouse"), L.T("gyro.stick") }, (int)g.Mode, i => Edit(x => x.Gyro.Mode = (GyroMode)i, true));
+        var actSeg = Segmented(new[] { L.T("gyro.always"), L.T("gyro.hold"), L.T("gyro.toggle") }, (int)g.Activation, i => Edit(x => x.Gyro.Activation = (GyroActivation)i, true));
+        var buttonCombo = new ComboBox { MinWidth = 200 };
+        foreach (var b in MapOrder) buttonCombo.Items.Add(ButtonName(b));
+        buttonCombo.SelectedIndex = Array.IndexOf(MapOrder, g.Button);
+        buttonCombo.SelectionChanged += (_, _) => { if (buttonCombo.SelectedIndex >= 0) Edit(x => x.Gyro.Button = MapOrder[buttonCombo.SelectedIndex]); };
+        var buttonRow = Labeled(g.Activation == GyroActivation.Toggle ? "gyro.toggleButton" : "gyro.holdButton", buttonCombo);
+        buttonRow.IsVisible = g.Activation != GyroActivation.Always;
+
+        var invX = new CheckBox { Content = L.T("tune.invertX"), IsChecked = g.InvertX };
+        invX.IsCheckedChanged += (_, _) => Edit(x => x.Gyro.InvertX = invX.IsChecked == true);
+        var invY = new CheckBox { Content = L.T("tune.invertY"), IsChecked = g.InvertY };
+        invY.IsCheckedChanged += (_, _) => Edit(x => x.Gyro.InvertY = invY.IsChecked == true);
+
+        var col1 = new StackPanel { Spacing = 14, Children = { Labeled("gyro.mode", modeSeg), Labeled("gyro.activation", actSeg), buttonRow } };
+        var col2 = new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                SliderRow("gyro.sensX", 0.1, 4, g.SensX, Pct, v => Edit(x => x.Gyro.SensX = v)),
+                SliderRow("gyro.sensY", 0.1, 4, g.SensY, Pct, v => Edit(x => x.Gyro.SensY = v)),
+                SliderRow("gyro.smoothing", 0, 0.9, g.Smoothing, Pct, v => Edit(x => x.Gyro.Smoothing = v)),
+                SliderRow("gyro.deadzone", 0, 5, g.Deadzone, v => $"{v:0.0}°/s", v => Edit(x => x.Gyro.Deadzone = v)),
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20, Children = { invX, invY } },
+            },
+        };
+        col2.IsEnabled = g.Mode != GyroMode.Off;
+        col1.Children[1].IsEnabled = buttonRow.IsEnabled = g.Mode != GyroMode.Off;
+
+        var gyroGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,24,*") };
+        gyroGrid.Children.Add(preview);
+        Grid.SetColumn(col1, 1); gyroGrid.Children.Add(col1);
+        Grid.SetColumn(col2, 3); gyroGrid.Children.Add(col2);
+        var gyroCard = Ui.Card(new StackPanel
+        {
+            Spacing = 16,
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        new TextBlock { Text = L.T("gyro.title"), FontSize = 17, FontWeight = FontWeight.SemiBold },
+                        new TextBlock { Text = L.T("gyro.body"), FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap },
+                    },
+                },
+                gyroGrid,
+            },
+        }, 24);
+
+        // ---- Touchpad card
+        var t = m.Touch;
+        _touchView = new TouchView { Width = 300, Height = 169, FlowDirection = FlowDirection.LeftToRight, Split = t.Mode == TouchMode.Split };
+        var touchSeg = Segmented(new[] { L.T("touch.off"), L.T("touch.mouse"), L.T("touch.split") }, (int)t.Mode, i => Edit(x => x.Touch.Mode = (TouchMode)i, true));
+        var touchHint = new TextBlock
+        {
+            Text = L.T(t.Mode switch { TouchMode.Mouse => "touch.mouseHint", TouchMode.Split => "touch.splitHint", _ => "touch.offHint" }),
+            FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap,
+        };
+        var touchCol = new StackPanel { Spacing = 14, Children = { Labeled("touch.mode", touchSeg), touchHint } };
+        if (t.Mode == TouchMode.Mouse)
+        {
+            touchCol.Children.Add(SliderRow("touch.sens", 0.2, 3, t.Sensitivity, Pct, v => Edit(x => x.Touch.Sensitivity = v)));
+            touchCol.Children.Add(SliderRow("touch.accel", 0, 1, t.Acceleration, Pct, v => Edit(x => x.Touch.Acceleration = v)));
+        }
+        else if (t.Mode == TouchMode.Split)
+        {
+            touchCol.Children.Add(Labeled("touch.leftHalf", TargetCombo(t.LeftClick, code => Edit(x => x.Touch.LeftClick = code))));
+            touchCol.Children.Add(Labeled("touch.rightHalf", TargetCombo(t.RightClick, code => Edit(x => x.Touch.RightClick = code))));
+        }
+        var touchGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        touchGrid.Children.Add(new Border { Child = _touchView, Margin = new Thickness(0, 0, 28, 0), VerticalAlignment = VerticalAlignment.Top });
+        Grid.SetColumn(touchCol, 1); touchGrid.Children.Add(touchCol);
+        var touchCard = Ui.Card(new StackPanel
+        {
+            Spacing = 16,
+            Children = { new TextBlock { Text = L.T("touch.title"), FontSize = 17, FontWeight = FontWeight.SemiBold }, touchGrid },
+        }, 24);
+
+        var page = new StackPanel { Spacing = 16, MaxWidth = 1100, HorizontalAlignment = HorizontalAlignment.Left, Children = { header, gyroCard, touchCard } };
+        return Scroll(page);
+    }
+
+    /// <summary>A target dropdown (pad buttons, mouse, keys) for split-touchpad halves; "Disabled" means nothing.</summary>
+    private static ComboBox TargetCombo(string code, Action<string> onPick)
+    {
+        var choices = TargetChoices().Where(c => c.Target is null || c.Target.Value.Kind != TargetKind.Same).ToList();
+        var current = MapTarget.Decode(code);
+        var combo = new ComboBox { MinWidth = 220, MaxDropDownHeight = 360 };
+        int selected = 0;
+        for (int i = 0; i < choices.Count; i++)
+        {
+            var (target, text) = choices[i];
+            if (target == null)
+            {
+                combo.Items.Add(new ComboBoxItem { Content = text, IsEnabled = false, FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Ui.TextSecondaryBrush, Padding = new Thickness(12, 10, 12, 2) });
+                continue;
+            }
+            combo.Items.Add(new ComboBoxItem { Content = text });
+            if (target.Value == current) selected = i;
+        }
+        combo.SelectedIndex = selected;
+        combo.SelectionChanged += (_, _) =>
+        {
+            int i = combo.SelectedIndex;
+            if (i >= 0 && choices[i].Target is { } tg) onPick(tg.Encode() ?? "off");
+        };
+        return combo;
+    }
+
+    private void RefreshGyro(PadService svc, PadState st)
+    {
+        var g = svc.ActiveProfile.Motion.Gyro;
+        var (x, y) = svc.GyroPreview;
+        _gyroView!.Enabled = g.Mode != GyroMode.Off && svc.Connected;
+        _gyroView.Active = svc.GyroActive;
+        _gyroView.X = x; _gyroView.Y = y;
+        _gyroView.InvalidateVisual();
+        _gyroStatus!.Text = g.Mode == GyroMode.Off ? L.T("gyro.statusOff")
+            : !svc.Connected ? L.T("conn.none")
+            : svc.GyroActive ? L.T("gyro.statusOn")
+            : g.Activation == GyroActivation.Hold ? L.F("gyro.statusHold", ButtonName(g.Button))
+            : L.F("gyro.statusToggle", ButtonName(g.Button));
+        _touchView!.State = st;
+        _touchView.InvalidateVisual();
     }
 
     private Control BuildSettings()
@@ -1434,6 +1611,7 @@ public partial class MainWindow : Window
         if (_page == Page.Profiles && _addGame != null) RefreshProfiles(svc);
         if (_page == Page.Buttons && _mapPad != null) RefreshButtons(svc, st);
         if (_page == Page.Sticks && _tuneLeft != null) RefreshSticks(svc, st);
+        if (_page == Page.Gyro && _gyroView != null) RefreshGyro(svc, st);
     }
 
     private void RefreshHome(PadService svc, PadState st, Settings set)
@@ -1496,5 +1674,4 @@ public partial class MainWindow : Window
         _addGame.IsEnabled = fg != null && !listed;
     }
 }
-
 

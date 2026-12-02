@@ -111,7 +111,27 @@ public sealed class Remapper
             }
         }
 
-        o.DPad = (up, down, left, right) switch
+        o.DPad = Compose(up, down, left, right);
+        return o;
+    }
+
+    /// <summary>Presses one target on top of <paramref name="o"/> (pad button, or a key/mouse code into <paramref name="held"/>).</summary>
+    public static void Produce(ref PadState o, MapTarget t, HashSet<int> held)
+    {
+        switch (t.Kind)
+        {
+            case TargetKind.Pad:
+                bool up = o.DPadUp, down = o.DPadDown, left = o.DPadLeft, right = o.DPadRight;
+                Set(ref o, ref up, ref down, ref left, ref right, (PadButton)t.Value, true);
+                o.DPad = Compose(up, down, left, right);
+                break;
+            case TargetKind.Key: held.Add(t.Value); break;
+            case TargetKind.Mouse: held.Add(1000 + t.Value); break;
+        }
+    }
+
+    private static DPad Compose(bool up, bool down, bool left, bool right) =>
+        (up, down, left, right) switch
         {
             (true, _, true, _) => DPad.UpLeft,
             (true, _, _, true) => DPad.UpRight,
@@ -123,8 +143,6 @@ public sealed class Remapper
             (_, _, _, true) => DPad.Right,
             _ => DPad.None,
         };
-        return o;
-    }
 
     private static void Set(ref PadState o, ref bool up, ref bool down, ref bool left, ref bool right, PadButton b, bool on)
     {
@@ -164,6 +182,24 @@ public sealed class InputInjector
         if (wanted.Count == 0 && _down.Count == 0) return;
         foreach (int code in _down.Where(c => !wanted.Contains(c)).ToList()) { Send(code, false); _down.Remove(code); }
         foreach (int code in wanted) if (_down.Add(code)) Send(code, true);
+    }
+
+    /// <summary>Relative mouse movement in pixels.</summary>
+    public void Move(int dx, int dy)
+    {
+        var input = new INPUT { type = 0 };
+        input.u.mi.dx = dx; input.u.mi.dy = dy;
+        input.u.mi.dwFlags = 0x0001; // MOUSEEVENTF_MOVE
+        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+    }
+
+    /// <summary>Vertical wheel; 120 = one notch, positive scrolls up.</summary>
+    public void Wheel(int delta)
+    {
+        var input = new INPUT { type = 0 };
+        input.u.mi.mouseData = unchecked((uint)delta);
+        input.u.mi.dwFlags = 0x0800; // MOUSEEVENTF_WHEEL
+        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
 
     public void ReleaseAll()

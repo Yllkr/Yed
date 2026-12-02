@@ -14,6 +14,7 @@ public sealed class DualSenseDevice : IDisposable
     private byte _btSeq;
     private bool _sentFirst;
     private byte _left, _right, _r, _g, _b;
+    private MotionCalibration _motionCal = MotionCalibration.Default;
 
     public ConnectionKind Connection { get; }
     public bool Exclusive { get; }
@@ -38,17 +39,16 @@ public sealed class DualSenseDevice : IDisposable
         Connection = hid.GetMaxInputReportLength() >= 78 ? ConnectionKind.Bluetooth : ConnectionKind.Usb;
         _stream.ReadTimeout = Timeout.Infinite;
 
-        if (Connection == ConnectionKind.Bluetooth)
+        // Feature report 0x05 holds the motion sensor calibration. Reading it also
+        // switches Bluetooth to full 0x31 reports.
+        try
         {
-            // Reading the calibration feature report switches Bluetooth to full 0x31 reports.
-            try
-            {
-                var feature = new byte[Math.Max(41, hid.GetMaxFeatureReportLength())];
-                feature[0] = 0x05;
-                _stream.GetFeature(feature);
-            }
-            catch { /* stays in short-report mode; still usable */ }
+            var feature = new byte[Math.Max(41, hid.GetMaxFeatureReportLength())];
+            feature[0] = 0x05;
+            _stream.GetFeature(feature);
+            _motionCal = MotionCalibration.Parse(feature);
         }
+        catch { /* uncalibrated motion; Bluetooth may stay in short-report mode, still usable */ }
 
         _reader = new Thread(ReadLoop) { IsBackground = true, Name = "DualSense reader", Priority = ThreadPriority.AboveNormal };
         _reader.Start();
@@ -84,7 +84,7 @@ public sealed class DualSenseDevice : IDisposable
             try { n = _stream.Read(buf, 0, buf.Length); }
             catch { break; }
             if (n <= 0) continue;
-            if (DualSenseProtocol.TryParse(buf.AsSpan(0, n), Connection, ref state))
+            if (DualSenseProtocol.TryParse(buf.AsSpan(0, n), Connection, ref state, _motionCal))
             {
                 _gotInput.Set();
                 StateChanged?.Invoke(state);

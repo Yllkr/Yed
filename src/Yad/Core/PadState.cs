@@ -17,6 +17,14 @@ public record struct PadState
     public int BatteryPercent;
     public bool Charging;
 
+    // Motion, calibrated to degrees per second (0 when the report has no motion data).
+    public float GyroPitch, GyroYaw, GyroRoll;
+    public bool HasMotion;
+
+    // Touchpad: up to two fingers, positions 0..1919 x 0..1079.
+    public bool Touch1, Touch2;
+    public short Touch1X, Touch1Y, Touch2X, Touch2Y;
+
     public static PadState Neutral => new() { LX = 128, LY = 128, RX = 128, RY = 128, DPad = DPad.None };
 
     public bool DPadUp => DPad is DPad.Up or DPad.UpLeft or DPad.UpRight;

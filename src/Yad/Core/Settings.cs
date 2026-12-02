@@ -17,11 +17,13 @@ public sealed class Profile
     public Dictionary<string, string> Map { get; set; } = new();
     /// <summary>Stick and trigger shaping.</summary>
     public ProfileTuning Tuning { get; set; } = new();
+    /// <summary>Gyro and touchpad behavior.</summary>
+    public MotionSettings Motion { get; set; } = new();
 
     public Profile Clone(string name) => new()
     {
         Name = name, Mode = Mode, Red = Red, Green = Green, Blue = Blue, Map = new Dictionary<string, string>(Map),
-        Tuning = Tuning.Clone(),
+        Tuning = Tuning.Clone(), Motion = Motion.Clone(),
     };
 }
 
@@ -95,6 +97,7 @@ public sealed class Settings
         {
             p.Map ??= new();
             p.Tuning ??= new();
+            p.Motion ??= new(); p.Motion.Gyro ??= new(); p.Motion.Touch ??= new();
             p.Tuning.Left ??= new(); p.Tuning.Right ??= new(); p.Tuning.L2 ??= new(); p.Tuning.R2 ??= new();
         }
 

@@ -20,6 +20,7 @@ public sealed class PadService : IDisposable
     // Input path (reader thread): remap, then pad + keyboard/mouse.
     private volatile Remapper _remapper = new(null);
     private volatile Shaper _shaper = new(null);
+    private readonly MotionProcessor _motion = new();
     private Timer? _saveTimer;
     private readonly InputInjector _injector = new();
     private readonly HashSet<int> _held = new();
@@ -68,6 +69,7 @@ public sealed class PadService : IDisposable
         _activeMode = EffectiveProfile.Mode;
         _remapper = new Remapper(EffectiveProfile.Map);
         _shaper = new Shaper(EffectiveProfile.Tuning, Calibration);
+        _motion.Use(EffectiveProfile.Motion);
         try { _vigem = new ViGEmClient(); }
         catch { DriverMissing = true; }
         _scanTimer = new Timer(_ => Scan(), null, 0, 2000);
@@ -194,9 +196,29 @@ public sealed class PadService : IDisposable
             lock (Settings) s = new Shaper(p.Tuning, Calibration);
             _shaper = s;
         }
+        SaveSoon();
+    }
+
+    private void SaveSoon()
+    {
         _saveTimer ??= new Timer(_ => Settings.Save());
         _saveTimer.Change(400, Timeout.Infinite);
     }
+
+    /// <summary>Edits gyro/touchpad behavior. Takes effect at once; saved shortly after.</summary>
+    public void EditMotion(Profile p, Action<MotionSettings> edit)
+    {
+        lock (Settings) edit(p.Motion);
+        if (EffectiveProfile.Id == p.Id) lock (Settings) _motion.Use(p.Motion);
+        SaveSoon();
+    }
+
+    /// <summary>Treats the controller's current rotation as still (fixes a slowly drifting gyro).</summary>
+    public void RecenterGyro() => _motion.Recenter();
+
+    /// <summary>Gyro output for the preview, and whether the gyro is active right now.</summary>
+    public (double X, double Y) GyroPreview => _motion.LastGyro;
+    public bool GyroActive => _motion.GyroActive;
 
     // ---- Stick drift (per physical controller, software only) ----
 
@@ -237,6 +259,8 @@ public sealed class PadService : IDisposable
         lock (Settings) { map = new Remapper(p.Map); shaper = new Shaper(p.Tuning, Calibration); }
         _remapper = map;
         _shaper = shaper;
+        lock (Settings) _motion.Use(p.Motion);
+        _motion.Reset();
         lock (_injectLock) _injector.ReleaseAll();
         _device?.SetLightbar(p.Red, p.Green, p.Blue);
         ApplyMode(p.Mode);
@@ -295,7 +319,7 @@ public sealed class PadService : IDisposable
         var map = _remapper;
         // Shaping first (deadzones, curves), then the button map.
         var shaped = _shaper.Apply(s);
-        if (map.IsIdentity && _held.Count == 0)
+        if (map.IsIdentity && _held.Count == 0 && _motion.IsOff)
         {
             try { _virtual?.Update(shaped); } catch { }
             return;
@@ -303,6 +327,8 @@ public sealed class PadService : IDisposable
         lock (_injectLock)
         {
             var o = map.Apply(shaped, _held);
+            // Gyro and touchpad last: they add mouse output and can adjust the right stick.
+            if (!_motion.IsOff) _motion.Apply(s, ref o, _held, _injector);
             try { _virtual?.Update(o); } catch { }
             try { _injector.Sync(_held); } catch { }
         }
