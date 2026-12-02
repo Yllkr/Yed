@@ -2,8 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Yad.Core;
 using Yad.Views;
 
@@ -13,6 +12,7 @@ public partial class App : Application
 {
     private PadService? _service;
     private MainWindow? _window;
+    private NativeMenuItem? _trayOpen, _trayExit;
     private bool _exiting;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
@@ -23,6 +23,7 @@ public partial class App : Application
         {
             // Keep running in the tray when the window is closed.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Startup.MigrateOldName();
             _service = new PadService();
             _window = new MainWindow(_service);
             _window.Closing += (_, e) =>
@@ -31,6 +32,7 @@ public partial class App : Application
                 e.Cancel = true;
                 _window.Hide();
             };
+            _window.LanguageChanged += UpdateTrayText;
             desktop.ShutdownRequested += (_, _) => { _exiting = true; _service.Dispose(); };
 
             SetupTray(desktop);
@@ -51,31 +53,25 @@ public partial class App : Application
 
     private void SetupTray(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        var show = new NativeMenuItem("افتح يد");
-        show.Click += (_, _) => ShowWindow();
-        var exit = new NativeMenuItem("اطلع");
-        exit.Click += (_, _) => { _exiting = true; desktop.Shutdown(); };
+        _trayOpen = new NativeMenuItem();
+        _trayOpen.Click += (_, _) => ShowWindow();
+        _trayExit = new NativeMenuItem();
+        _trayExit.Click += (_, _) => { _exiting = true; desktop.Shutdown(); };
+        UpdateTrayText();
 
         var tray = new TrayIcon
         {
-            Icon = MakeIcon(),
-            ToolTipText = "يد",
-            Menu = new NativeMenu { Items = { show, exit } },
+            Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Yad/Assets/yed.ico"))),
+            ToolTipText = "Yed",
+            Menu = new NativeMenu { Items = { _trayOpen, _trayExit } },
         };
         tray.Clicked += (_, _) => ShowWindow();
         TrayIcon.SetIcons(this, new TrayIcons { tray });
     }
 
-    /// <summary>Small purple badge, drawn in code so no image file is needed.</summary>
-    private static WindowIcon MakeIcon()
+    private void UpdateTrayText()
     {
-        var bmp = new RenderTargetBitmap(new PixelSize(32, 32), new Vector(96, 96));
-        using (var ctx = bmp.CreateDrawingContext())
-        {
-            ctx.DrawRectangle(new SolidColorBrush(Color.Parse("#7C3AED")), null, new RoundedRect(new Rect(0, 0, 32, 32), 8));
-            ctx.DrawEllipse(Brushes.White, null, new Point(11, 16), 4, 4);
-            ctx.DrawEllipse(Brushes.White, null, new Point(21, 16), 4, 4);
-        }
-        return new WindowIcon(bmp);
+        if (_trayOpen != null) _trayOpen.Header = L.T("tray.open");
+        if (_trayExit != null) _trayExit.Header = L.T("tray.exit");
     }
 }

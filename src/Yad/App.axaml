@@ -1,16 +1,17 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Yad.App"
+             Name="Yed"
              RequestedThemeVariant="Dark">
   <Application.Resources>
-    <!-- Purple accent everywhere (switches, combo boxes, focus) instead of Windows blue. -->
-    <Color x:Key="SystemAccentColor">#7C3AED</Color>
-    <Color x:Key="SystemAccentColorDark1">#6D28D9</Color>
-    <Color x:Key="SystemAccentColorDark2">#5B21B6</Color>
-    <Color x:Key="SystemAccentColorDark3">#4C1D95</Color>
-    <Color x:Key="SystemAccentColorLight1">#8B5CF6</Color>
-    <Color x:Key="SystemAccentColorLight2">#A78BFA</Color>
-    <Color x:Key="SystemAccentColorLight3">#C4B5FD</Color>
+    <!-- Midnight accent for switches, combo boxes and focus instead of Windows blue. -->
+    <Color x:Key="SystemAccentColor">#4C8DFF</Color>
+    <Color x:Key="SystemAccentColorDark1">#3F7AE6</Color>
+    <Color x:Key="SystemAccentColorDark2">#1D4ED8</Color>
+    <Color x:Key="SystemAccentColorDark3">#0B1A45</Color>
+    <Color x:Key="SystemAccentColorLight1">#6AA0FF</Color>
+    <Color x:Key="SystemAccentColorLight2">#8DB6FF</Color>
+    <Color x:Key="SystemAccentColorLight3">#B5CFFF</Color>
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />

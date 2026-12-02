@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -13,7 +13,8 @@ public sealed class ControllerView : Control
 
     public PadState State { get; set; } = PadState.Neutral;
     public bool Connected { get; set; }
-    public Color Lightbar { get; set; } = Color.FromRgb(0x7C, 0x3A, 0xED);
+    public Color Lightbar { get; set; } = Color.FromRgb(0x4C, 0x8D, 0xFF);
+    public Color Accent { get; set; } = Color.FromRgb(0x4C, 0x8D, 0xFF);
 
     // Outer shell with both grips.
     private static readonly Geometry Body = Geometry.Parse(
@@ -24,15 +25,15 @@ public sealed class ControllerView : Control
     private static readonly Geometry Plate = Geometry.Parse(
         "M 132,44 C 165,38 235,38 268,44 L 282,118 C 276,166 244,186 200,186 C 156,186 124,166 118,118 Z");
 
-    private static readonly IBrush ShellFill = Vertical("#343849", "#1F222D");
-    private static readonly IBrush PlateFill = Vertical("#1A1C25", "#111219");
-    private static readonly IBrush PadFill = Vertical("#2A2D3B", "#20232E");
-    private static readonly IPen ShellPen = new Pen(new SolidColorBrush(Color.Parse("#474C63")), 1.2);
-    private static readonly IPen PlatePen = new Pen(new SolidColorBrush(Color.Parse("#0B0C11")), 1);
-    private static readonly IBrush Idle = new SolidColorBrush(Color.Parse("#2B2F3E"));
-    private static readonly IBrush IdleDark = new SolidColorBrush(Color.Parse("#0D0E14"));
-    private static readonly IBrush Symbol = new SolidColorBrush(Color.Parse("#A9AFC8"));
-    private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#8E94AD"));
+    private static readonly IBrush ShellFill = Vertical("#2A3247", "#171C2A");
+    private static readonly IBrush PlateFill = Vertical("#141927", "#0C0F18");
+    private static readonly IBrush PadFill = Vertical("#222A3D", "#1A2132");
+    private static readonly IPen ShellPen = new Pen(new SolidColorBrush(Color.Parse("#3A4560")), 1.2);
+    private static readonly IPen PlatePen = new Pen(new SolidColorBrush(Color.Parse("#080A10")), 1);
+    private static readonly IBrush Idle = new SolidColorBrush(Color.Parse("#2A3248"));
+    private static readonly IBrush IdleDark = new SolidColorBrush(Color.Parse("#0A0D15"));
+    private static readonly IBrush Symbol = new SolidColorBrush(Color.Parse("#A9B4CF"));
+    private static readonly IBrush LabelBrush = new SolidColorBrush(Color.Parse("#8F9AB5"));
     private static readonly Typeface Face = new("Segoe UI", FontStyle.Normal, FontWeight.SemiBold);
 
     private static IBrush Vertical(string top, string bottom) => new LinearGradientBrush
@@ -44,22 +45,30 @@ public sealed class ControllerView : Control
 
     public override void Render(DrawingContext ctx)
     {
-        double scale = Math.Min(Bounds.Width / W, Bounds.Height / H) * 0.94;
+        double scale = Math.Min(Bounds.Width / W, Bounds.Height / H);
         double dx = (Bounds.Width - W * scale) / 2, dy = (Bounds.Height - H * scale) / 2;
         using var _t = ctx.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(dx, dy));
-        using var _o = ctx.PushOpacity(Connected ? 1.0 : 0.45);
+        using var _o = ctx.PushOpacity(Connected ? 1.0 : 0.5);
 
         var s = State;
-        var c = Connected ? Lightbar : Color.Parse("#6B7190");
-        if (c.R + c.G + c.B < 120) c = Color.Parse("#8B93B0"); // lightbar "off": still show presses
-        var accent = new SolidColorBrush(c);
-        var soft = new SolidColorBrush(c, 0.22);
+        // Presses light up in the theme accent; the lightbar strips take the chosen light color.
+        var accent = new SolidColorBrush(Accent);
+        var soft = new SolidColorBrush(Accent, 0.22);
+        var light = Connected ? Lightbar : Color.Parse("#4A5470");
+        if (light.R + light.G + light.B < 60) light = Color.Parse("#2A3248"); // light switched off
+        var lightBrush = new SolidColorBrush(light);
+        var lightGlow = new SolidColorBrush(light, 0.25);
 
+        // Soft accent glow behind the controller.
+        ctx.DrawEllipse(new RadialGradientBrush
+        {
+            GradientStops = { new GradientStop(Color.FromArgb(70, Accent.R, Accent.G, Accent.B), 0), new GradientStop(Color.FromArgb(0, Accent.R, Accent.G, Accent.B), 1) },
+        }, null, new Point(200, 140), 210, 150);
         // Shadow under the pad.
         ctx.DrawEllipse(new RadialGradientBrush
         {
-            GradientStops = { new GradientStop(Color.FromArgb(60, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0, 0, 0, 0), 1) },
-        }, null, new Point(200, 250), 190, 22);
+            GradientStops = { new GradientStop(Color.FromArgb(70, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0, 0, 0, 0), 1) },
+        }, null, new Point(200, 252), 180, 18);
 
         // Triggers and bumpers sit behind the shell.
         Trigger(ctx, new Rect(66, 2, 60, 22), s.L2, accent, "L2");
@@ -73,8 +82,8 @@ public sealed class ControllerView : Control
         // Lightbar strips on both sides of the touchpad.
         foreach (double x in new[] { 136.0, 260.0 })
         {
-            ctx.DrawRectangle(soft, null, new Rect(x - 3, 48, 10, 66), 5, 5);
-            ctx.DrawRectangle(accent, null, new Rect(x, 52, 4, 58), 2, 2);
+            ctx.DrawRectangle(lightGlow, null, new Rect(x - 3, 48, 10, 66), 5, 5);
+            ctx.DrawRectangle(lightBrush, null, new Rect(x, 52, 4, 58), 2, 2);
         }
 
         // Touchpad.
@@ -197,7 +206,7 @@ public sealed class ControllerView : Control
         var cap = c + off;
         IBrush capFill = pressed ? accent
             : moved ? new SolidColorBrush(((SolidColorBrush)accent).Color, 0.75)
-            : Vertical("#3A3F52", "#262A37");
+            : Vertical("#36405A", "#232B3E");
         ctx.DrawEllipse(capFill, ShellPen, cap, 15, 15);
         ctx.DrawEllipse(null, new Pen(new SolidColorBrush(Colors.White, 0.08), 1), cap, 10, 10);
     }
@@ -208,3 +217,4 @@ public sealed class ControllerView : Control
         ctx.DrawText(ft, new Point(center.X - ft.Width / 2, center.Y - ft.Height / 2));
     }
 }
+
