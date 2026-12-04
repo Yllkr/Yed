@@ -1,19 +1,85 @@
-# Yad (يد)
+<p align="center">
+  <img src="assets/logo/yed-128.png" width="96" alt="Yed logo">
+</p>
 
-برنامج يخلي يد DualSense تشتغل في ألعاب الكمبيوتر.
+<h1 align="center">Yed</h1>
 
-## المتطلبات
-- Windows 10/11
-- .NET 8 SDK للبناء
-- درايفر ViGEmBus (مثبت عندك مع DS4Windows)
+<p align="center">
+  A Windows desktop app that makes the PlayStation 5 DualSense controller work in any PC game,<br>
+  with remapping, per-game profiles, stick tuning, gyro aiming and adaptive triggers.
+</p>
 
-## التشغيل
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="Yed home screen" width="900">
+</p>
+
+## What it does
+
+Many PC games only understand Xbox controllers, and Windows has no built-in support for most DualSense features. Yed reads the DualSense directly over USB or Bluetooth and presents a virtual controller to games through the ViGEmBus driver.
+
+- **Virtual output.** Games see a PlayStation (DS4) controller, an Xbox 360 controller, or the native DualSense. Rumble from the game is passed back to the real controller.
+- **Per-game profiles.** Each profile stores the output mode, light bar color, button map, stick and trigger tuning, gyro and touchpad settings. Yed watches running processes and switches profile automatically when a listed game starts.
+- **Button remapping.** Any of the 19 inputs can be mapped to another pad button, a keyboard key, a mouse button, or disabled. Keyboard and mouse output is injected with `SendInput` using scan codes.
+- **Sticks and triggers.** Inner deadzone, outer limit, anti-deadzone, sensitivity, response curves (linear, smooth, aggressive, custom exponent), radial or axial deadzones, axis inversion, trigger ranges and "trigger as button", all with a live preview of raw input against processed output.
+- **Stick drift fix.** A guided calibration samples the sticks at rest, stores a per-controller center offset and sets a deadzone just above the measured noise. Nothing is written to the controller.
+- **Gyro aiming.** Use the motion sensor as a mouse or as the right stick, always on, while holding a button, or toggled, with sensitivity, smoothing, deadzone and recentering. Gyro data is calibrated from the controller's own factory report.
+- **Touchpad.** Use it as a mouse (with two-finger click and scroll) or split it into two buttons.
+- **Adaptive triggers.** Resistance, trigger click and vibration effects per trigger, with presets such as bow, pistol, machine gun, brake and gas.
+- **Light bar, rumble test, battery and connection status.**
+- **English and Arabic UI**, with a full right-to-left layout for Arabic that switches live.
+- Runs in the system tray and can start with Windows.
+
+## Screenshots
+
+| Button remapping | Sticks & triggers |
+| --- | --- |
+| ![Buttons](docs/screenshots/buttons.png) | ![Sticks and triggers](docs/screenshots/sticks-triggers.png) |
+| **Gyro & touchpad** | **Per-game profiles** |
+| ![Gyro and touchpad](docs/screenshots/gyro-touchpad.png) | ![Profiles](docs/screenshots/profiles.png) |
+
+<p align="center">
+  <img src="docs/screenshots/home-arabic.png" alt="Arabic right-to-left layout" width="760"><br>
+  <em>Arabic interface with a right-to-left layout</em>
+</p>
+
+## Tech stack
+
+- **C# / .NET 8** (Windows, x64)
+- **Avalonia UI 11** for the interface, built mostly in code so the language and layout direction can change at runtime
+- **HidSharp** for raw HID access to the DualSense (input reports, output reports with CRC32 over Bluetooth, feature reports for gyro calibration)
+- **Nefarius.ViGEm.Client** to create virtual DS4 and Xbox 360 controllers through the ViGEmBus driver
+- **Win32 `SendInput`** for keyboard and mouse output, and the registry Run key for start-up
+
+## How it works
+
 ```
-dotnet run --project src/Yad -c Release
+DualSense (USB / Bluetooth)
+   │  HID input report
+   ▼
+DualSenseProtocol ── parse buttons, sticks, triggers, gyro, touch, battery
+   ▼
+Calibration ─► Deadzones & curves ─► Button map ─► Gyro & touchpad
+   ▼                                                   │
+Virtual DS4 / Xbox 360 (ViGEmBus)          Keyboard & mouse (SendInput)
+   │
+   └── rumble from the game ─► DualSense output report (+ light bar, adaptive triggers)
 ```
 
-## النسخة الأولى
-- تقرأ DualSense بالسلك أو البلوتوث، مع البطارية
-- اللعبة تشوف: يد بلايستيشن (DS4 وهمية) أو Xbox أو اليد الأصلية
-- صورة حية لليد، لون اللمبة، اختبار الاهتزاز
-- قبل التشغيل سكّر DS4Windows عشان ما يمسكون اليد مع بعض
+The input path runs on a dedicated reader thread. With default settings it is an exact passthrough, so a profile only costs processing for the features it turns on.
+
+## Project layout
+
+```
+src/Yad/
+  Core/   DualSense protocol and device, virtual pads, mapping, tuning, motion, settings, localisation
+  Views/  main window, controller drawing, live input widgets, theme
+assets/   logo and icons
+```
+
+## Status
+
+Personal project, in active development. Planned next: passing gyro and touchpad through to the virtual DS4 for games that read DS4 motion, and mapping sticks to keys.
+
+## License
+
+Copyright (c) 2026 Laith Alahmady. All rights reserved. The source is shared for viewing only; see [LICENSE](LICENSE).
