@@ -10,6 +10,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <ApplicationIcon>Assets\yed.ico</ApplicationIcon>
     <Product>Yed</Product>
+    <AssemblyTitle>Yed</AssemblyTitle>
+    <Version>1.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="YadPreview" />

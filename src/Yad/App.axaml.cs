@@ -33,7 +33,8 @@ public partial class App : Application
                 _window.Hide();
             };
             _window.LanguageChanged += UpdateTrayText;
-            desktop.ShutdownRequested += (_, _) => { _exiting = true; _service.Dispose(); };
+            desktop.ShutdownRequested += (_, _) => { _exiting = true; _service.Dispose(); }; // Windows sign-out
+            SingleInstance.OnQuitRequested(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => Exit(desktop)));
 
             SetupTray(desktop);
             _service.BatteryLow += pct => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -44,6 +45,14 @@ public partial class App : Application
             if (!startHidden) ShowWindow();
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>Closes for real: first resets rumble and the adaptive triggers and removes the virtual pad.</summary>
+    private void Exit(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        _exiting = true;
+        _service?.Dispose();
+        desktop.Shutdown();
     }
 
     private void ShowWindow()
@@ -59,7 +68,7 @@ public partial class App : Application
         _trayOpen = new NativeMenuItem();
         _trayOpen.Click += (_, _) => ShowWindow();
         _trayExit = new NativeMenuItem();
-        _trayExit.Click += (_, _) => { _exiting = true; desktop.Shutdown(); };
+        _trayExit.Click += (_, _) => Exit(desktop);
         UpdateTrayText();
 
         var tray = new TrayIcon

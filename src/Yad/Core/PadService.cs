@@ -521,8 +521,11 @@ public sealed class PadService : IDisposable
         _device?.SetRumble(0, 0);
     }
 
+    private int _disposed;
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         _gameTimer.Dispose();
         _scanTimer.Dispose();
         if (_saveTimer != null) { _saveTimer.Dispose(); Settings.Save(); }

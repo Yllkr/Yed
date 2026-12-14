@@ -62,6 +62,12 @@ Last updated: 2026-12-02.
 - Preview/test services use `Settings.NeverSave`, so they can't write the user's settings.
 - When testing from Claude, start Yed through `explorer.exe`. A direct start uses Claude's private AppData copy, not the user's settings.
 
+## Installer (2026-12-15)
+- `powershell -ExecutionPolicy Bypass -File installer/build.ps1` makes `dist/Yed-Setup-<version>.exe` (Inno Setup 6, self-contained app). The version comes from `<Version>` in `Yad.csproj`. `dist/` is not in git.
+- Per-user install without admin rights, English/Arabic, Start menu shortcut, optional desktop icon and start with Windows. ViGEmBus is offered only when missing: downloaded from the official release, checked against a SHA-256, and run with its own interface.
+- Setup and uninstall ask a running Yed to exit through the `Local\Yed.Quit` event. Uninstall keeps ViGEmBus and asks before deleting settings.
+- Tested with a silent install and uninstall on a PC that already has ViGEmBus. Not tested: the driver download step, and the wizard pages by hand. The setup is unsigned, so SmartScreen may warn. HidHide is not offered yet.
+
 ## Code map
 - `src/Yad/Core/Motion.cs`: GyroSettings, TouchSettings, MotionProcessor.
 - `src/Yad/Core/Tuning.cs`: StickSettings, TriggerSettings, StickCalibration, Shaper.
