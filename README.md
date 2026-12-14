@@ -27,7 +27,15 @@ Many PC games only understand Xbox controllers, and Windows has no built-in supp
 - **Adaptive triggers.** Resistance, trigger click and vibration effects per trigger, with presets such as bow, pistol, machine gun, brake and gas.
 - **Light bar, rumble test, battery and connection status.**
 - **English and Arabic UI**, with a full right-to-left layout for Arabic that switches live.
-- Runs in the system tray and can start with Windows.
+- **Double-input warning.** Yed tells you when it could not hide the real controller, since some games would then read both.
+- Runs in the system tray as a single instance and can start with Windows.
+
+## Live view
+
+<p align="center">
+  <img src="docs/media/live-controller.gif" alt="Animation of the live controller view: sticks, buttons and triggers light up as they are used" width="762"><br>
+  <em>Every stick, button and trigger shown as you use it (rendered with simulated input)</em>
+</p>
 
 ## Screenshots
 
