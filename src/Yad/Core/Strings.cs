@@ -48,6 +48,11 @@ public static class L
 
         ["light.title"] = ("Light bar", "لون اللمبة"),
 
+        ["light.battery"] = ("Show battery level", "تبيّن مستوى الشحن"),
+        ["light.batteryTip"] = ("Green above 50%, amber above 20%, then red.", "أخضر فوق 50%، برتقالي فوق 20%، وبعدها أحمر."),
+        ["battery.title"] = ("Controller battery is low", "شحن اليد قليل"),
+        ["battery.body"] = ("About {0}% left. Plug it in to keep playing.", "باقي تقريباً {0}%. وصّلها بالسلك عشان تكمل لعب."),
+
         ["live.title"] = ("Live input", "القراءة الحية"),
         ["live.left"] = ("Left stick", "العصا اليسار"),
         ["live.right"] = ("Right stick", "العصا اليمين"),
@@ -83,6 +88,14 @@ public static class L
         ["profiles.active"] = ("Active", "مفعّل"),
         ["profiles.setActive"] = ("Use", "استخدمه"),
         ["profiles.duplicate"] = ("Duplicate", "انسخ"),
+        ["profiles.export"] = ("Export", "صدّر"),
+        ["profiles.import"] = ("Import", "استورد"),
+        ["profiles.fileType"] = ("Yed profile", "بروفايل Yed"),
+        ["profiles.exported"] = ("Saved {0} to {1}.", "انحفظ {0} في {1}."),
+        ["profiles.exportFailed"] = ("Couldn't save the file. Try another folder.", "ما قدرت أحفظ الملف. جرّب مجلد ثاني."),
+        ["profiles.imported"] = ("Added {0}. Choose Use to turn it on.", "انضاف {0}. اضغط استخدمه عشان تفعّله."),
+        ["profiles.importFailed"] = ("{0} isn't a Yed profile this version can read.", "{0} مو بروفايل Yed تقدر هالنسخة تقراه."),
+        ["profiles.readFailed"] = ("Couldn't open the file.", "ما قدرت أفتح الملف."),
         ["profiles.delete"] = ("Delete", "احذف"),
         ["profiles.cantDelete"] = ("The default profile can't be deleted", "ما تقدر تحذف البروفايل الأساسي"),
         ["profile.chipTip"] = ("Profile in use", "البروفايل المستخدم"),

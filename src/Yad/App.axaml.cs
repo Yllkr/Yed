@@ -36,6 +36,8 @@ public partial class App : Application
             desktop.ShutdownRequested += (_, _) => { _exiting = true; _service.Dispose(); };
 
             SetupTray(desktop);
+            _service.BatteryLow += pct => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                Notifier.Show(_window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero, L.T("battery.title"), L.F("battery.body", pct)));
             SingleInstance.OnShowRequested(() => Avalonia.Threading.Dispatcher.UIThread.Post(ShowWindow));
 
             bool startHidden = desktop.Args?.Contains(Startup.TrayArg) == true;

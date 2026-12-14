@@ -41,6 +41,8 @@ public partial class MainWindow : Window
     private Border? _warnBanner;
     private TextBlock? _warnText;
     private Button? _warnLink;
+    private CheckBox? _lightBattery;
+    private TextBlock? _importStatus;
     private TextBlock? _heroTitle, _heroBody;
     private TextBlock? _chipConnText;
     private StackPanel? _heroChips;
@@ -125,7 +127,7 @@ public partial class MainWindow : Window
 
     private void ClearPageRefs()
     {
-        _warnBanner = null; _warnText = null; _warnLink = null; _heroTitle = null; _heroBody = null; _chipConnText = null; _heroChips = null;
+        _warnBanner = null; _warnText = null; _warnLink = null; _lightBattery = null; _importStatus = null; _heroTitle = null; _heroBody = null; _chipConnText = null; _heroChips = null;
         _pad = null; _modeRows.Clear(); _swatches.Clear();
         _leftStick = _rightStick = null; _leftValues = _rightValues = null;
         _l2Bar = _r2Bar = null; _l2Text = _r2Text = null; _lastButtonText = null;
@@ -441,18 +443,22 @@ public partial class MainWindow : Window
             swatches.Children.Add(b);
             _swatches.Add((b, color));
         }
+        _lightBattery = new CheckBox { Content = new TextBlock { Text = L.T("light.battery"), FontSize = 13, TextWrapping = TextWrapping.Wrap } };
+        ToolTip.SetTip(_lightBattery, L.T("light.batteryTip"));
         UpdateSwatches();
+        _lightBattery.IsCheckedChanged += (_, _) => { _service!.SetLightShowsBattery(_lightBattery?.IsChecked == true); UpdateSwatches(); };
         return Ui.Card(new StackPanel
         {
             Spacing = 14,
-            Children = { new TextBlock { Text = L.T("light.title"), FontSize = 15, FontWeight = FontWeight.SemiBold }, swatches },
+            Children = { new TextBlock { Text = L.T("light.title"), FontSize = 15, FontWeight = FontWeight.SemiBold }, swatches, _lightBattery },
         }, 18);
     }
 
     private void UpdateSwatches()
     {
         var s = _service!.ActiveProfile;
-        foreach (var (b, c) in _swatches) b.Classes.Set("selected", c.R == s.Red && c.G == s.Green && c.B == s.Blue);
+        foreach (var (b, c) in _swatches) b.Classes.Set("selected", !s.LightShowsBattery && c.R == s.Red && c.G == s.Green && c.B == s.Blue);
+        if (_lightBattery != null) _lightBattery.IsChecked = s.LightShowsBattery;
     }
 
     private Control BuildLiveInput()
@@ -575,11 +581,18 @@ public partial class MainWindow : Window
                 new TextBlock { Text = L.T("profiles.listBody"), FontSize = 14, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap },
             },
         });
-        create.VerticalAlignment = VerticalAlignment.Top;
-        create.Margin = new Thickness(16, 0, 0, 0);
-        Grid.SetColumn(create, 1);
-        header.Children.Add(create);
-        var profilesCard = Ui.Card(new StackPanel { Spacing = 16, Children = { header, _profileList } }, 24);
+        var import = new Button { Content = L.T("profiles.import") };
+        import.Classes.Add("secondary");
+        import.Click += async (_, _) => await ImportProfileAsync();
+        var headerButtons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(16, 0, 0, 0), Children = { import, create },
+        };
+        Grid.SetColumn(headerButtons, 1);
+        header.Children.Add(headerButtons);
+        _importStatus = new TextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var profilesCard = Ui.Card(new StackPanel { Spacing = 16, Children = { header, _importStatus, _profileList } }, 24);
 
         _gameList = new StackPanel { Spacing = 8 };
         _addGame = new Button { HorizontalAlignment = HorizontalAlignment.Left };
@@ -620,6 +633,50 @@ public partial class MainWindow : Window
 
     private static string ModeName(OutputMode m) => L.T(m switch { OutputMode.Xbox => "mode.xbox", OutputMode.Native => "mode.native", _ => "mode.ps" });
 
+    private static Avalonia.Platform.Storage.FilePickerFileType YedFiles =>
+        new(L.T("profiles.fileType")) { Patterns = new[] { "*." + ProfileFile.Extension } };
+
+    private void ShowFileStatus(string text)
+    {
+        if (_importStatus == null) return;
+        _importStatus.Text = text;
+        _importStatus.IsVisible = true;
+    }
+
+    private async Task ExportProfileAsync(Profile p)
+    {
+        try
+        {
+            string safe = string.Concat(p.Name.Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            var file = await StorageProvider.SaveFilePickerAsync(new() { SuggestedFileName = safe, DefaultExtension = ProfileFile.Extension, FileTypeChoices = new[] { YedFiles } });
+            if (file == null) return;
+            await using var stream = await file.OpenWriteAsync();
+            stream.SetLength(0);
+            await using var writer = new StreamWriter(stream);
+            await writer.WriteAsync(ProfileFile.Write(p));
+            ShowFileStatus(L.F("profiles.exported", p.Name, file.Name));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowFileStatus(L.T("profiles.exportFailed")); }
+    }
+
+    private async Task ImportProfileAsync()
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new() { FileTypeFilter = new[] { YedFiles } });
+            if (files.Count == 0) return;
+            await using var stream = await files[0].OpenReadAsync();
+            var p = stream.Length > 1_000_000 ? null : ProfileFile.Read(await new StreamReader(stream).ReadToEndAsync());
+            if (p == null) { ShowFileStatus(L.F("profiles.importFailed", files[0].Name)); return; }
+            _service!.ImportProfile(p);
+            if (_profileList == null) return;
+            FillProfileList();
+            FillGameList();
+            ShowFileStatus(L.F("profiles.imported", p.Name));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowFileStatus(L.T("profiles.readFailed")); }
+    }
+
     private void FillProfileList()
     {
         var svc = _service!;
@@ -658,6 +715,7 @@ public partial class MainWindow : Window
                 actions.Children.Add(SmallButton(L.T("profiles.setActive"), () => { svc.SetActive(p); FillProfileList(); }));
             }
             actions.Children.Add(SmallButton(L.T("profiles.duplicate"), () => { svc.Duplicate(p, L.F("profiles.copyName", p.Name)); FillProfileList(); FillGameList(); }));
+            actions.Children.Add(SmallButton(L.T("profiles.export"), () => _ = ExportProfileAsync(p)));
             var del = SmallButton(L.T("profiles.delete"), () => { svc.Delete(p); FillProfileList(); FillGameList(); });
             del.IsEnabled = !p.IsDefault;
             if (p.IsDefault) ToolTip.SetTip(del, L.T("profiles.cantDelete"));
@@ -926,7 +984,8 @@ public partial class MainWindow : Window
         var p = svc.ActiveProfile;
         _mapPad!.State = st;
         _mapPad.Connected = svc.Connected;
-        _mapPad.Lightbar = Color.FromRgb(p.Red, p.Green, p.Blue);
+        var light = svc.LightColor;
+        _mapPad.Lightbar = Color.FromRgb(light.R, light.G, light.B);
         _mapPad.InvalidateVisual();
         foreach (var (b, row) in _mapRows)
         {
@@ -1756,7 +1815,8 @@ public partial class MainWindow : Window
         _pad!.State = st;
         _pad.Connected = svc.Connected;
         var eff = svc.EffectiveProfile;
-        _pad.Lightbar = Color.FromRgb(eff.Red, eff.Green, eff.Blue);
+        var light = svc.LightColor;
+        _pad.Lightbar = Color.FromRgb(light.R, light.G, light.B);
         _pad.InvalidateVisual();
         _profileChipText!.Text = eff.Name;
 

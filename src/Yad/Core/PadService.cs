@@ -60,7 +60,7 @@ public sealed class PadService : IDisposable
     {
         if (!hardware)
         {
-            Settings = new Settings();
+            Settings = new Settings { NeverSave = true };
             Settings.Migrate(fresh: true);
             _activeMode = ActiveProfile.Mode;
             _scanTimer = new Timer(_ => { });
@@ -168,7 +168,62 @@ public sealed class PadService : IDisposable
     public void SetLightbar(byte r, byte g, byte b)
     {
         var p = ActiveProfile;
-        lock (Settings) { p.Red = r; p.Green = g; p.Blue = b; }
+        lock (Settings) { p.Red = r; p.Green = g; p.Blue = b; p.LightShowsBattery = false; }
+        Changed();
+    }
+
+    public void SetLightShowsBattery(bool on)
+    {
+        var p = ActiveProfile;
+        if (p.LightShowsBattery == on) return;
+        lock (Settings) p.LightShowsBattery = on;
+        Changed();
+    }
+
+    /// <summary>The light bar color in use: the profile's, or the charge level's.</summary>
+    public (byte R, byte G, byte B) LightColor
+    {
+        get
+        {
+            var p = EffectiveProfile;
+            int battery = State.BatteryPercent;
+            return p.LightShowsBattery && battery > 0 ? BatteryMonitor.Color(battery) : (p.Red, p.Green, p.Blue);
+        }
+    }
+
+    private (byte, byte, byte) _sentLight;
+
+    private void ApplyLight()
+    {
+        var c = LightColor;
+        _sentLight = c;
+        _device?.SetLightbar(c.R, c.G, c.B);
+    }
+
+    // ---- Battery ----
+
+    private readonly BatteryMonitor _battery = new();
+
+    /// <summary>Raised on a pool thread with the charge level when the battery gets low.</summary>
+    public event Action<int>? BatteryLow;
+
+    private void CheckBattery()
+    {
+        if (_device == null) return;
+        var s = State;
+        if (_battery.Update(s.BatteryPercent, s.Charging)) BatteryLow?.Invoke(s.BatteryPercent);
+        if (LightColor != _sentLight) ApplyLight();
+    }
+
+    /// <summary>Adds an imported profile, with a number after its name when that name is taken.</summary>
+    public void ImportProfile(Profile p)
+    {
+        lock (Settings)
+        {
+            string name = p.Name;
+            for (int n = 2; Settings.Profiles.Any(x => x.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)); n++) p.Name = $"{name} ({n})";
+            Settings.Profiles.Add(p);
+        }
         Changed();
     }
 
@@ -292,7 +347,7 @@ public sealed class PadService : IDisposable
         _motion.Reset();
         ApplyTriggerEffects();
         lock (_injectLock) _injector.ReleaseAll();
-        _device?.SetLightbar(p.Red, p.Green, p.Blue);
+        ApplyLight();
         ApplyMode(p.Mode);
     }
 
@@ -316,7 +371,7 @@ public sealed class PadService : IDisposable
                 dev.Disconnected += OnDisconnected;
                 _device = dev;
                 var p = EffectiveProfile;
-                dev.SetLightbar(p.Red, p.Green, p.Blue);
+                ApplyLight();
                 lock (Settings) _shaper = new Shaper(p.Tuning, Calibration); // this pad's drift correction
                 _triggersOwned = false;
                 ApplyTriggerEffects();
@@ -402,6 +457,7 @@ public sealed class PadService : IDisposable
 
     private void CheckGames()
     {
+        try { CheckBattery(); } catch { }
         try
         {
             Ds4WindowsRunning = IsRunning("DS4Windows");

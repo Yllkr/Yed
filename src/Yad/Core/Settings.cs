@@ -13,6 +13,8 @@ public sealed class Profile
     public byte Red { get; set; } = 0x4C;
     public byte Green { get; set; } = 0x8D;
     public byte Blue { get; set; } = 0xFF;
+    /// <summary>The light bar shows the charge level (green, amber, red) instead of the chosen color.</summary>
+    public bool LightShowsBattery { get; set; }
     /// <summary>PadButton name -> target ("off", "pad:Circle", "key:65", "mouse:Left"). Missing means unchanged.</summary>
     public Dictionary<string, string> Map { get; set; } = new();
     /// <summary>Stick and trigger shaping.</summary>
@@ -23,8 +25,23 @@ public sealed class Profile
     public Profile Clone(string name) => new()
     {
         Name = name, Mode = Mode, Red = Red, Green = Green, Blue = Blue, Map = new Dictionary<string, string>(Map),
-        Tuning = Tuning.Clone(), Motion = Motion.Clone(),
+        Tuning = Tuning.Clone(), Motion = Motion.Clone(), LightShowsBattery = LightShowsBattery,
     };
+
+    /// <summary>Fills in anything missing or invalid, for files from older versions or other people.</summary>
+    public void Repair()
+    {
+        Name = string.IsNullOrWhiteSpace(Name) ? "Profile" : Name.Trim();
+        if (Name.Length > 40) Name = Name[..40];
+        if (!Enum.IsDefined(Mode)) Mode = OutputMode.PlayStation;
+        Map ??= new();
+        Tuning ??= new();
+        Tuning.Left ??= new(); Tuning.Right ??= new(); Tuning.L2 ??= new(); Tuning.R2 ??= new();
+        Tuning.L2Effect ??= new(); Tuning.R2Effect ??= new();
+        Motion ??= new(); Motion.Gyro ??= new(); Motion.Touch ??= new();
+        if (!Enum.IsDefined(Motion.Gyro.Mode)) Motion.Gyro.Mode = GyroMode.Off;
+        if (!Enum.IsDefined(Motion.Touch.Mode)) Motion.Touch.Mode = TouchMode.Off;
+    }
 }
 
 /// <summary>A game that uses its own profile while it runs, matched by exe name (e.g. GTAIV.exe).</summary>
@@ -93,14 +110,7 @@ public sealed class Settings
         }
         Mode = null; Red = Green = Blue = null;
         Calibrations ??= new();
-        foreach (var p in Profiles)
-        {
-            p.Map ??= new();
-            p.Tuning ??= new();
-            p.Motion ??= new(); p.Motion.Gyro ??= new(); p.Motion.Touch ??= new();
-            p.Tuning.L2Effect ??= new(); p.Tuning.R2Effect ??= new();
-            p.Tuning.Left ??= new(); p.Tuning.Right ??= new(); p.Tuning.L2 ??= new(); p.Tuning.R2 ??= new();
-        }
+        foreach (var p in Profiles) p.Repair();
 
         if (fresh && Games.Count == 0)
             Games.Add(new GameRule { Exe = "GTAIV.exe", Mode = OutputMode.Xbox });
@@ -126,8 +136,12 @@ public sealed class Settings
             ActiveProfileId = Profiles.First(p => p.IsDefault).Id;
     }
 
+    /// <summary>UI previews and tests: never write to the user's settings file.</summary>
+    internal bool NeverSave { get; init; }
+
     public void Save()
     {
+        if (NeverSave) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
