@@ -68,6 +68,15 @@ Last updated: 2026-12-02.
 - Setup and uninstall ask a running Yed to exit through the `Local\Yed.Quit` event. Uninstall keeps ViGEmBus and asks before deleting settings.
 - Tested with a silent install and uninstall on a PC that already has ViGEmBus. Not tested: the driver download step, and the wizard pages by hand. The setup is unsigned, so SmartScreen may warn. HidHide is not offered yet.
 
+## 1.2.0: updates, several controllers, HidHide (2026-12-15)
+- `Core/PadSlot.cs`: one per controller (device, virtual pad, map/shaping/motion, battery, light). `PadService` owns the list, scans every 2 s and exposes the selected slot to the UI. Lock order: `_lock`, then `Settings`.
+- Controller id is the Bluetooth address (feature report 0x09), the same on USB and Bluetooth. A second connection of the same pad is held open but ignored.
+- `Settings.PadProfiles`: controller id to profile. Player 1's choice is also `ActiveProfileId`, the default for new controllers. Game rules apply to all controllers.
+- `Core/Updates.cs`: reads `/repos/Yllkr/Yed/releases`, takes the highest non-draft vX.Y.Z (pre-releases count), and only opens links under that repo.
+- `Core/RealPadHider.cs`: HidHide through Nefarius.Drivers.HidHide, opt-in. What Yed adds is saved in `Settings.Hidden` and undone on exit or at the next start. **Never tested with the driver installed.** After a crash the pad stays hidden until Yed starts again.
+- Tested on a real DualSense over Bluetooth: all mode switches, exclusive access, and two virtual pads at once. Not tested: two real controllers, USB and Bluetooth at once, HidHide.
+- Releases: bump `<Version>`, add a CHANGELOG section, run `installer/build.ps1`, tag `vX.Y.Z`, attach `Yed-Setup-X.Y.Z.exe`. The app finds the setup by that file name.
+
 ## Code map
 - `src/Yad/Core/Motion.cs`: GyroSettings, TouchSettings, MotionProcessor.
 - `src/Yad/Core/Tuning.cs`: StickSettings, TriggerSettings, StickCalibration, Shaper.

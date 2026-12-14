@@ -13,6 +13,10 @@
   <img src="docs/screenshots/home.png" alt="Yed home screen" width="900">
 </p>
 
+## Download
+
+Get `Yed-Setup` from the [latest release](https://github.com/Yllkr/Yed/releases/latest) (Windows 10 or 11, 64-bit). The setup isn't code-signed, so SmartScreen may ask you to confirm. See the [changelog](CHANGELOG.md) for what's new.
+
 ## What it does
 
 Many PC games only understand Xbox controllers, and Windows has no built-in support for most DualSense features. Yed reads the DualSense directly over USB or Bluetooth and presents a virtual controller to games through the ViGEmBus driver.
@@ -25,9 +29,13 @@ Many PC games only understand Xbox controllers, and Windows has no built-in supp
 - **Gyro aiming.** Use the motion sensor as a mouse or as the right stick, always on, while holding a button, or toggled, with sensitivity, smoothing, deadzone and recentering. Gyro data is calibrated from the controller's own factory report.
 - **Touchpad.** Use it as a mouse (with two-finger click and scroll) or split it into two buttons.
 - **Adaptive triggers.** Resistance, trigger click and vibration effects per trigger, with presets such as bow, pistol, machine gun, brake and gas.
+- **Several controllers at once**, each with its own virtual controller, player light and profile.
+- **Battery.** Windows alerts at a level you choose, and a light bar that can show the charge.
+- **Share profiles** as `.yed` files.
+- **Update check** against GitHub releases. It only tells you; nothing installs by itself.
 - **Light bar, rumble test, battery and connection status.**
 - **English and Arabic UI**, with a full right-to-left layout for Arabic that switches live.
-- **Double-input warning.** Yed tells you when it could not hide the real controller, since some games would then read both.
+- **Double-input warning.** Yed tells you when it could not hide the real controller, since some games would then read both. With the HidHide driver installed, it can hide it (experimental).
 - Runs in the system tray as a single instance and can start with Windows.
 
 ## Live view
@@ -79,8 +87,10 @@ The input path runs on a dedicated reader thread. With default settings it is an
 
 ```
 src/Yad/
-  Core/   DualSense protocol and device, virtual pads, mapping, tuning, motion, settings, localisation
+  Core/   DualSense protocol and device, per-controller slots, virtual pads, mapping, tuning, motion,
+          settings, updates, localisation
   Views/  main window, controller drawing, live input widgets, theme
+installer/ Inno Setup script and build script
 assets/   logo and icons
 ```
 
