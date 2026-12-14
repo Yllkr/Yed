@@ -62,6 +62,10 @@ public sealed class Settings
 {
     /// <summary>"en" (default) or "ar".</summary>
     public string Language { get; set; } = "en";
+    /// <summary>Windows notification when the controller battery is low.</summary>
+    public bool BatteryAlerts { get; set; } = true;
+    /// <summary>First alert at this charge level: 30, 20 or 10 percent.</summary>
+    public int BatteryAlertAt { get; set; } = 20;
     public string? ActiveProfileId { get; set; }
     public List<Profile> Profiles { get; set; } = new();
     public List<GameRule> Games { get; set; } = new();
@@ -110,6 +114,7 @@ public sealed class Settings
         }
         Mode = null; Red = Green = Blue = null;
         Calibrations ??= new();
+        if (BatteryAlertAt is not (30 or 20 or 10)) BatteryAlertAt = 20;
         foreach (var p in Profiles) p.Repair();
 
         if (fresh && Games.Count == 0)

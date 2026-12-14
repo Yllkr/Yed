@@ -56,7 +56,7 @@ Last updated: 2026-12-02.
 - Home shows a warning with a HidHide link when `PadService.RealPadVisible`: the exclusive open failed while a virtual pad is active, so games can read both pads.
 
 ## Battery and profile files (2026-12-15)
-- `Core/Battery.cs`: one notification at 20% and one at 10%; charging or a level above 30% re-arms it. `Core/Notifier.cs` shows it with a 10 s helper tray icon. The notification itself has not been seen on screen yet.
+- `Core/Battery.cs`: one notification at the chosen level (Settings > Battery alerts: 30/20/10%, default 20, can be turned off) and one at 10%; charging or a level 10 points above re-arms it. "Test alert" shows one right away. `Core/Notifier.cs` shows it with a 10 s helper tray icon. The notification itself has not been seen on screen yet.
 - Per profile: "Show battery level" on the light bar (green above 50%, amber above 20%, then red). Picking a color turns it off.
 - `Core/ProfileFile.cs`: export/import one profile as `.yed` (JSON). Imports are repaired, get a new id, are never the default and are renamed when the name is taken. Drift correction and game rules are not included.
 - Preview/test services use `Settings.NeverSave`, so they can't write the user's settings.

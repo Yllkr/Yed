@@ -1694,10 +1694,50 @@ public partial class MainWindow : Window
                 Section("settings.about", "settings.aboutBody", $"Yed {version?.ToString(3)}"),
             },
         }, 24);
-        card.MaxWidth = 640;
-        card.HorizontalAlignment = HorizontalAlignment.Left;
-        card.VerticalAlignment = VerticalAlignment.Top;
-        return card;
+        return new StackPanel
+        {
+            Spacing = 16, MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Children = { card, BuildBatteryCard() },
+        };
+    }
+
+    private Control BuildBatteryCard()
+    {
+        var set = _service!.Settings;
+        int[] levels = { 30, 20, 10 };
+
+        var again = new TextBlock { Text = L.T("battery.again"), FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap, IsVisible = set.BatteryAlertAt > 10 };
+        var picker = Segmented(levels.Select(l => $"{l}%").ToArray(), Array.IndexOf(levels, set.BatteryAlertAt), i =>
+        {
+            set.BatteryAlertAt = levels[i];
+            set.Save();
+            again.IsVisible = levels[i] > 10;
+        });
+        var level = new StackPanel { Spacing = 8, IsEnabled = set.BatteryAlerts, Children = { Labeled("battery.at", picker), again } };
+
+        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", IsChecked = set.BatteryAlerts, MinWidth = 0 };
+        Avalonia.Automation.AutomationProperties.SetName(toggle, L.T("battery.settings"));
+        toggle.IsCheckedChanged += (_, _) =>
+        {
+            set.BatteryAlerts = toggle.IsChecked == true;
+            set.Save();
+            level.IsEnabled = set.BatteryAlerts;
+        };
+        var text = Section("battery.settings", "battery.settingsHint");
+        text.Margin = new Thickness(0, 0, 24, 0);
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { text } };
+        Grid.SetColumn(toggle, 1);
+        row.Children.Add(toggle);
+
+        var status = new TextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var test = SmallButton(L.T("battery.test"), () =>
+        {
+            bool ok = Notifier.Show(TryGetPlatformHandle()?.Handle ?? IntPtr.Zero, L.T("battery.testTitle"), L.T("battery.testBody"));
+            status.Text = L.T(ok ? "battery.testSent" : "battery.testFailed");
+            status.IsVisible = true;
+        });
+        test.HorizontalAlignment = HorizontalAlignment.Left;
+        return Ui.Card(new StackPanel { Spacing = 16, Children = { row, level, test, status } }, 24);
     }
 
     private static Control Section(string titleKey, string bodyKey, string? extra = null)

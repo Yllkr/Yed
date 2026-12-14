@@ -211,7 +211,7 @@ public sealed class PadService : IDisposable
     {
         if (_device == null) return;
         var s = State;
-        if (_battery.Update(s.BatteryPercent, s.Charging)) BatteryLow?.Invoke(s.BatteryPercent);
+        if (Settings.BatteryAlerts && _battery.Update(s.BatteryPercent, s.Charging, Settings.BatteryAlertAt)) BatteryLow?.Invoke(s.BatteryPercent);
         if (LightColor != _sentLight) ApplyLight();
     }
 

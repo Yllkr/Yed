@@ -11,7 +11,7 @@
     <ApplicationIcon>Assets\yed.ico</ApplicationIcon>
     <Product>Yed</Product>
     <AssemblyTitle>Yed</AssemblyTitle>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="YadPreview" />
