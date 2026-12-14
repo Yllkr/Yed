@@ -51,6 +51,10 @@ Last updated: 2026-12-02.
 - Sent on connect, on profile change and on every edit. On close (device dispose) they are set back to Off. With both Off in Native mode, Yed resets once and then stops sending trigger flags, so the game owns the triggers.
 - Not verified on hardware yet. The byte layout is checked in the harness (flags, offsets, CRC).
 
+## Single instance and double-input warning (2026-12-15)
+- `Core/SingleInstance.cs`: one Yed per Windows session (mutex + event). A second launch shows the running window and exits; a second `--tray` launch just exits.
+- Home shows a warning with a HidHide link when `PadService.RealPadVisible`: the exclusive open failed while a virtual pad is active, so games can read both pads.
+
 ## Code map
 - `src/Yad/Core/Motion.cs`: GyroSettings, TouchSettings, MotionProcessor.
 - `src/Yad/Core/Tuning.cs`: StickSettings, TriggerSettings, StickCalibration, Shaper.

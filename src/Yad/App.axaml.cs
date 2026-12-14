@@ -36,6 +36,7 @@ public partial class App : Application
             desktop.ShutdownRequested += (_, _) => { _exiting = true; _service.Dispose(); };
 
             SetupTray(desktop);
+            SingleInstance.OnShowRequested(() => Avalonia.Threading.Dispatcher.UIThread.Post(ShowWindow));
 
             bool startHidden = desktop.Args?.Contains(Startup.TrayArg) == true;
             if (!startHidden) ShowWindow();

@@ -59,6 +59,9 @@ public static class L
                            "درايفر ViGEmBus مو مثبت، فـ Yed ما يقدر يسوي يد وهمية."),
         ["warn.ds4w"] = ("DS4Windows is running and creates its own Xbox controller. Close it, including from the tray.",
                          "DS4Windows شغال ويسوي يد Xbox ثانية. سكّره، حتى من جنب الساعة."),
+        ["warn.double"] = ("Yed couldn't hide your real controller, so some games may count each press twice. Close other controller apps, or hide it with HidHide.",
+                           "Yed ما قدر يخفي يدك الأصلية، فبعض الألعاب ممكن تحسب الضغطة مرتين. سكّر برامج اليد الثانية، أو اخفها ببرنامج HidHide."),
+        ["warn.learn"] = ("Learn how", "شوف الطريقة"),
         ["warn.steam"] = ("Seeing Xbox buttons in a Steam game? Open the game's Properties > Controller and choose Disable Steam Input.",
                           "تطلع أزرار Xbox في لعبة من ستيم؟ افتح Properties > Controller للعبة واختار Disable Steam Input."),
 

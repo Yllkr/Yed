@@ -36,6 +36,9 @@ public sealed class PadService : IDisposable
     public bool IsEdge => _device?.IsEdge ?? false;
     public bool DriverMissing { get; private set; }
     public bool VirtualActive => _virtual != null;
+    /// <summary>Other programs can still read the real pad next to our virtual one, so a game may count presses twice.</summary>
+    public bool RealPadVisible => PreviewRealPadVisible || (_device is { Exclusive: false } && _virtual != null);
+    internal bool PreviewRealPadVisible { get; set; }
 
     /// <summary>The mode in effect right now.</summary>
     public OutputMode ActiveMode => _activeMode;

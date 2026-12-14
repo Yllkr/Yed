@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     // Home parts (null on other pages).
     private Border? _warnBanner;
     private TextBlock? _warnText;
+    private Button? _warnLink;
     private TextBlock? _heroTitle, _heroBody;
     private TextBlock? _chipConnText;
     private StackPanel? _heroChips;
@@ -124,7 +125,7 @@ public partial class MainWindow : Window
 
     private void ClearPageRefs()
     {
-        _warnBanner = null; _warnText = null; _heroTitle = null; _heroBody = null; _chipConnText = null; _heroChips = null;
+        _warnBanner = null; _warnText = null; _warnLink = null; _heroTitle = null; _heroBody = null; _chipConnText = null; _heroChips = null;
         _pad = null; _modeRows.Clear(); _swatches.Clear();
         _leftStick = _rightStick = null; _leftValues = _rightValues = null;
         _l2Bar = _r2Bar = null; _l2Text = _r2Text = null; _lastButtonText = null;
@@ -287,12 +288,16 @@ public partial class MainWindow : Window
         _warnText = new TextBlock { FontSize = 13, Foreground = new SolidColorBrush(Color.Parse("#F8DC9A")), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         var warnIcon = Ui.Icon(Ui.IconWarning, new SolidColorBrush(Ui.Warning), 18);
         warnIcon.Margin = new Thickness(0, 0, 10, 0);
+        _warnLink = SmallButton(L.T("warn.learn"), () => _ = Launcher.LaunchUriAsync(new Uri("https://docs.nefarius.at/projects/HidHide/")));
+        _warnLink.Margin = new Thickness(12, 0, 0, 0);
+        _warnLink.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(_warnLink, Dock.Right);
         _warnBanner = new Border
         {
             IsVisible = false, Margin = new Thickness(0, 0, 0, 16), Padding = new Thickness(14, 10),
             CornerRadius = new CornerRadius(Ui.ControlRadius), Background = new SolidColorBrush(Color.Parse("#2A2412")),
             BorderBrush = new SolidColorBrush(Color.Parse("#4A3D17")), BorderThickness = new Thickness(1),
-            Child = new DockPanel { Children = { warnIcon, _warnText } },
+            Child = new DockPanel { Children = { warnIcon, _warnLink, _warnText } },
         };
         DockPanel.SetDock(warnIcon, Dock.Left);
         grid.Children.Add(_warnBanner);
@@ -1723,9 +1728,12 @@ public partial class MainWindow : Window
     private void RefreshHome(PadService svc, PadState st, Settings set)
     {
         string? warn = null;
+        bool learn = false;
         if (svc.DriverMissing) warn = L.T("warn.driver");
         else if (svc.Ds4WindowsRunning) warn = L.T("warn.ds4w");
+        else if (svc.RealPadVisible) { warn = L.T("warn.double"); learn = true; }
         else if (svc.SteamRunning && svc.ActiveMode == OutputMode.PlayStation) warn = L.T("warn.steam");
+        _warnLink!.IsVisible = learn;
         _warnText!.Text = warn;
         _warnBanner!.IsVisible = warn != null;
 
