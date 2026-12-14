@@ -37,9 +37,15 @@ public partial class App : Application
             SingleInstance.OnQuitRequested(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => Exit(desktop)));
 
             SetupTray(desktop);
-            _service.BatteryLow += pct => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                Notifier.Show(_window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero, L.T("battery.title"), L.F("battery.body", pct)));
+            _service.BatteryLow += (player, pct) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                Notifier.Show(_window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero, 
+                    _service.Pads.Count > 1 ? L.F("battery.titlePlayer", player) : L.T("battery.title"), L.F("battery.body", pct)));
             SingleInstance.OnShowRequested(() => Avalonia.Threading.Dispatcher.UIThread.Post(ShowWindow));
+
+            var updates = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+            updates.Tick += (_, _) => _ = _window.AutoCheckUpdatesAsync();
+            updates.Start();
+            _ = _window.AutoCheckUpdatesAsync();
 
             bool startHidden = desktop.Args?.Contains(Startup.TrayArg) == true;
             if (!startHidden) ShowWindow();

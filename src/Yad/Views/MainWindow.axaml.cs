@@ -36,6 +36,10 @@ public partial class MainWindow : Window
     private Border? _batteryFill;
     private TextBlock? _batteryText;
     private ToggleSwitch? _sidebarStartup;
+    private StackPanel? _padPicker;
+    private string _padPickerShows = "";
+    private string? _builtFor; // controller + profile the current page was built for
+    private TextBlock? _chipPlayer;
 
     // Home parts (null on other pages).
     private Border? _warnBanner;
@@ -104,6 +108,7 @@ public partial class MainWindow : Window
         FontFamily = L.Rtl ? new FontFamily("Segoe UI") : new FontFamily("fonts:Inter#Inter, Segoe UI");
         Title = "Yed";
         ClearPageRefs();
+        if (_service != null) _builtFor = PageKey(_service);
 
         var root = new Grid { ColumnDefinitions = new ColumnDefinitions("232,*") };
         root.Children.Add(BuildSidebar());
@@ -209,6 +214,15 @@ public partial class MainWindow : Window
         Grid.SetColumn(text, 2);
         grid.Children.Add(text);
 
+        if (page == Page.Settings)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            _updateDot = new Ellipse { Width = 8, Height = 8, Fill = Ui.AccentBrush, VerticalAlignment = VerticalAlignment.Center, IsVisible = UpdateAvailable != null };
+            ToolTip.SetTip(_updateDot, L.T("update.dotTip"));
+            Grid.SetColumn(_updateDot, 3);
+            grid.Children.Add(_updateDot);
+        }
+
         var b = new Button { Content = grid };
         b.Classes.Add("nav");
         if (active) b.Classes.Add("active");
@@ -254,7 +268,10 @@ public partial class MainWindow : Window
         _batteryChip = new Border { Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { battery, _batteryText } } };
         _batteryChip.Classes.Add("chip");
 
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { conn, _batteryChip } };
+        // One button per controller, shown only when there are several.
+        _padPicker = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        _padPickerShows = "";
+        var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { _padPicker, conn, _batteryChip } };
         Grid.SetColumn(chips, 1);
         return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 20), Children = { title, chips } };
     }
@@ -326,7 +343,8 @@ public partial class MainWindow : Window
         _chipConnText = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold };
         var c1 = new Border { Child = _chipConnText };
         c1.Classes.Add("chip"); c1.Classes.Add("onHero");
-        var c2 = new Border { Child = new TextBlock { Text = L.T("chip.player"), FontSize = 12, FontWeight = FontWeight.SemiBold } };
+        _chipPlayer = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold };
+        var c2 = new Border { Child = _chipPlayer };
         c2.Classes.Add("chip"); c2.Classes.Add("onHero");
         _profileChipText = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold, MaxWidth = 140, TextTrimming = TextTrimming.CharacterEllipsis };
         var c3 = new Border { Child = _profileChipText };
@@ -1093,6 +1111,7 @@ public partial class MainWindow : Window
     {
         var svc = _service!;
         if (!svc.Connected || _driftTimer != null) return;
+        string? pad = svc.DeviceId; // the result is only valid if this controller stays selected
         var samples = new List<PadState>();
         var started = DateTime.UtcNow;
         const double countdown = 3, sampling = 2.5;
@@ -1114,7 +1133,7 @@ public partial class MainWindow : Window
             }
             _driftTimer!.Stop();
             _driftTimer = null;
-            FinishDriftFix(samples);
+            FinishDriftFix(svc.DeviceId == pad ? samples : new());
         };
         _driftTimer.Start();
         UpdateDriftStatus(L.F("drift.countdown", 3));
@@ -1697,8 +1716,115 @@ public partial class MainWindow : Window
         return new StackPanel
         {
             Spacing = 16, MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-            Children = { card, BuildBatteryCard() },
+            Children = { card, BuildUpdatesCard(), BuildBatteryCard(), BuildHideCard() },
         };
+    }
+
+    // ---- Updates ----
+
+    private Ellipse? _updateDot;
+    private bool _checkingUpdates;
+
+    private ReleaseInfo? UpdateAvailable => _service?.Settings.LatestRelease is { IsNewer: true } r ? r : null;
+
+    /// <summary>At most once a day, quietly; called when Yed starts and every hour after.</summary>
+    internal async Task AutoCheckUpdatesAsync()
+    {
+        var set = _service!.Settings;
+        if (set.CheckUpdates && DateTime.UtcNow - set.LastUpdateCheck > TimeSpan.FromDays(1)) await CheckUpdatesAsync();
+    }
+
+    /// <summary>False when GitHub couldn't be reached.</summary>
+    private async Task<bool> CheckUpdatesAsync()
+    {
+        if (_checkingUpdates) return true;
+        _checkingUpdates = true;
+        var set = _service!.Settings;
+        try
+        {
+            set.LatestRelease = await Updates.FetchLatestAsync();
+            set.LastUpdateCheck = DateTime.UtcNow;
+            set.Save();
+            if (_updateDot != null) _updateDot.IsVisible = UpdateAvailable != null;
+            return true;
+        }
+        catch { return false; }
+        finally { _checkingUpdates = false; }
+    }
+
+    private Control BuildUpdatesCard()
+    {
+        var set = _service!.Settings;
+        var status = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap };
+        var notes = new SelectableTextBlock { FontSize = 13, Foreground = Ui.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap, FlowDirection = FlowDirection.LeftToRight, FontFamily = new FontFamily("fonts:Inter#Inter, Segoe UI") };
+        var notesBox = new Border
+        {
+            Background = Ui.SurfaceSunkenBrush, BorderBrush = Ui.LineBrush, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(14, 12), MaxHeight = 220, Child = new ScrollViewer { Content = notes },
+        };
+        var download = new Button { Content = L.T("update.download") };
+        download.Classes.Add("primary");
+        download.Click += (_, _) => { if (UpdateAvailable is { } r) _ = Launcher.LaunchUriAsync(new Uri(r.SetupUrl ?? r.PageUrl)); };
+        var page = SmallButton(L.T("update.page"), () => { if (UpdateAvailable is { } r) _ = Launcher.LaunchUriAsync(new Uri(r.PageUrl)); });
+        Button check = null!;
+
+        void Show(string? message = null)
+        {
+            var r = UpdateAvailable;
+            string current = Updates.Current.ToString(3);
+            status.Text = message ?? (r != null ? L.F("update.available", r.Version, current) : set.LastUpdateCheck == default ? L.F("update.never", current) : L.F("update.latest", current));
+            notes.Text = r?.Notes;
+            notesBox.IsVisible = !string.IsNullOrEmpty(r?.Notes);
+            download.IsVisible = page.IsVisible = r != null;
+        }
+        check = SmallButton(L.T("update.check"), async () =>
+        {
+            check.IsEnabled = false;
+            Show(L.T("update.checking"));
+            bool ok = await CheckUpdatesAsync();
+            check.IsEnabled = true;
+            Show(ok ? null : L.T("update.failed"));
+        });
+        check.VerticalAlignment = page.VerticalAlignment = VerticalAlignment.Center;
+        Show();
+
+        var auto = new CheckBox { Content = L.T("update.auto"), IsChecked = set.CheckUpdates };
+        auto.IsCheckedChanged += (_, _) => { set.CheckUpdates = auto.IsChecked == true; set.Save(); };
+        return Ui.Card(new StackPanel
+        {
+            Spacing = 14,
+            Children =
+            {
+                new TextBlock { Text = L.T("update.title"), FontSize = 15, FontWeight = FontWeight.SemiBold },
+                status, notesBox,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { download, check, page } },
+                auto,
+            },
+        }, 24);
+    }
+
+    // ---- Hiding the real controller ----
+
+    private Control BuildHideCard()
+    {
+        var svc = _service!;
+        bool installed = svc.Hider?.Installed == true;
+        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", IsChecked = installed && svc.Settings.HideRealPad, IsEnabled = installed, MinWidth = 0 };
+        Avalonia.Automation.AutomationProperties.SetName(toggle, L.T("hide.title"));
+        toggle.IsCheckedChanged += (_, _) => svc.SetHideRealPad(toggle.IsChecked == true);
+        var text = Section("hide.title", installed ? "hide.body" : "hide.missing");
+        text.Margin = new Thickness(0, 0, 24, 0);
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { text } };
+        Grid.SetColumn(toggle, 1);
+        row.Children.Add(toggle);
+        var panel = new StackPanel { Spacing = 14, Children = { row } };
+        if (!installed)
+        {
+            var learn = SmallButton(L.T("warn.learn"), () => _ = Launcher.LaunchUriAsync(new Uri("https://docs.nefarius.at/projects/HidHide/")));
+            learn.HorizontalAlignment = HorizontalAlignment.Left;
+            panel.Children.Add(learn);
+        }
+        return Ui.Card(panel, 24);
     }
 
     private Control BuildBatteryCard()
@@ -1784,10 +1910,40 @@ public partial class MainWindow : Window
         ("btn.mute", s => s.Mute), ("btn.up", s => s.DPadUp), ("btn.down", s => s.DPadDown), ("btn.left", s => s.DPadLeft), ("btn.right", s => s.DPadRight),
     };
 
+    private static string PageKey(PadService svc) => $"{svc.DeviceId}|{svc.ActiveProfile.Id}";
+
+    private void RefreshPadPicker(PadService svc)
+    {
+        var pads = svc.Pads;
+        var selected = svc.Selected;
+        string shows = string.Join(",", pads.Select(p => p.Player)) + "|" + selected?.Player;
+        if (_padPicker == null || shows == _padPickerShows) return;
+        _padPickerShows = shows;
+        _padPicker.Children.Clear();
+        _padPicker.IsVisible = pads.Count > 1;
+        if (pads.Count < 2) return;
+        foreach (var pad in pads)
+        {
+            var b = new ToggleButton { Content = L.F("pad.player", pad.Player), IsChecked = pad == selected, FontSize = 13, Padding = new Thickness(12, 7) };
+            b.Classes.Add("seg");
+            b.Click += (_, _) => { svc.Select(pad); _prev = pad.State; _lastButtonKey = null; _padPickerShows = ""; Build(); };
+            _padPicker.Children.Add(b);
+        }
+    }
+
     private void Refresh()
     {
         var svc = _service;
         if (svc == null) return;
+        // Another controller became the selected one, with another profile: show that profile's settings.
+        // Not while drift is being measured, which rebuilds the page itself.
+        if (_builtFor != PageKey(svc) && _driftTimer == null && _builtFor != null)
+        {
+            bool sameProfile = _builtFor.Split('|')[1] == svc.ActiveProfile.Id;
+            _builtFor = PageKey(svc);
+            if (!sameProfile) { Dispatcher.UIThread.Post(Build); return; }
+        }
+        RefreshPadPicker(svc);
         var st = svc.State;
         var set = svc.Settings;
 
@@ -1842,6 +1998,7 @@ public partial class MainWindow : Window
             _heroTitle!.Text = L.T("hero.ready");
             _heroBody!.Text = svc.ActiveGame != null ? L.F("hero.bodyGame", see, svc.ActiveGame) : L.F("hero.body", see);
             _heroChips!.IsVisible = true;
+            _chipPlayer!.Text = L.F("pad.player", svc.Selected?.Player ?? 1);
             _chipConnText!.Text = L.T(svc.Connection == ConnectionKind.Bluetooth ? "chip.bt" : "chip.wired");
         }
         else

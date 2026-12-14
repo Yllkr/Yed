@@ -58,10 +58,29 @@ public sealed class GameRule
     public string ProcessName => Exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? Exe[..^4] : Exe;
 }
 
+/// <summary>HidHide entries that Yed made.</summary>
+public sealed class HiddenPads
+{
+    public List<string> InstanceIds { get; set; } = new();
+    public string? AppPath { get; set; }
+    public bool TurnedOn { get; set; }
+}
+
 public sealed class Settings
 {
     /// <summary>"en" (default) or "ar".</summary>
     public string Language { get; set; } = "en";
+    /// <summary>Controller id -> profile id, for controllers with their own choice.</summary>
+    public Dictionary<string, string> PadProfiles { get; set; } = new();
+    /// <summary>Hide real controllers from games through HidHide, when it's installed.</summary>
+    public bool HideRealPad { get; set; }
+    /// <summary>What Yed added to HidHide, to undo on exit or after a crash.</summary>
+    public HiddenPads? Hidden { get; set; }
+    /// <summary>Look for a new version once a day.</summary>
+    public bool CheckUpdates { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
+    /// <summary>The newest release seen, so the update mark survives a restart.</summary>
+    public ReleaseInfo? LatestRelease { get; set; }
     /// <summary>Windows notification when the controller battery is low.</summary>
     public bool BatteryAlerts { get; set; } = true;
     /// <summary>First alert at this charge level: 30, 20 or 10 percent.</summary>
@@ -114,6 +133,9 @@ public sealed class Settings
         }
         Mode = null; Red = Green = Blue = null;
         Calibrations ??= new();
+        PadProfiles ??= new();
+        if (Hidden != null) Hidden.InstanceIds ??= new();
+        if (LatestRelease is { } r0 && (Updates.Parse(r0.Version) == null || !Updates.IsOurs(r0.PageUrl) || (r0.SetupUrl != null && !Updates.IsOurs(r0.SetupUrl)))) LatestRelease = null;
         if (BatteryAlertAt is not (30 or 20 or 10)) BatteryAlertAt = 20;
         foreach (var p in Profiles) p.Repair();
 

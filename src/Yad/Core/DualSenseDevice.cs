@@ -24,6 +24,11 @@ public sealed class DualSenseDevice : IDisposable
     /// <summary>Stable id for this controller: its serial (the Bluetooth MAC) when Windows reports one, else the device path.</summary>
     public string Id { get; } = "";
 
+    /// <summary>HidHide keeps this pad from games.</summary>
+    public bool Hidden { get; set; }
+    /// <summary>False once reading stopped.</summary>
+    public bool Alive { get; private set; } = true;
+
     /// <summary>Raised on the reader thread for every input report.</summary>
     public event Action<PadState>? StateChanged;
     public event Action? Disconnected;
@@ -33,9 +38,7 @@ public sealed class DualSenseDevice : IDisposable
         _hid = hid;
         _stream = stream;
         Exclusive = exclusive;
-        string serial = "";
-        try { serial = hid.GetSerialNumber() ?? ""; } catch { }
-        Id = serial.Trim().Length >= 6 ? "sn:" + serial.Trim().ToUpperInvariant() : "path:" + hid.DevicePath.ToLowerInvariant();
+        Id = ReadId(hid, stream);
         Connection = hid.GetMaxInputReportLength() >= 78 ? ConnectionKind.Bluetooth : ConnectionKind.Usb;
         _stream.ReadTimeout = Timeout.Infinite;
 
@@ -52,6 +55,23 @@ public sealed class DualSenseDevice : IDisposable
 
         _reader = new Thread(ReadLoop) { IsBackground = true, Name = "DualSense reader", Priority = ThreadPriority.AboveNormal };
         _reader.Start();
+    }
+
+    /// <summary>The Bluetooth address, which is the same on USB and Bluetooth: from feature report 0x09, else the HID serial.</summary>
+    private static string ReadId(HidDevice hid, HidStream stream)
+    {
+        try
+        {
+            var f = new byte[Math.Max(20, hid.GetMaxFeatureReportLength())];
+            f[0] = 0x09;
+            stream.GetFeature(f);
+            if (f[0] == 0x09 && f.AsSpan(1, 6).IndexOfAnyExcept((byte)0) >= 0)
+                return "sn:" + Convert.ToHexString(new[] { f[6], f[5], f[4], f[3], f[2], f[1] });
+        }
+        catch { }
+        string serial = "";
+        try { serial = hid.GetSerialNumber()?.Trim() ?? ""; } catch { }
+        return serial.Length >= 6 ? "sn:" + serial.ToUpperInvariant() : "path:" + hid.DevicePath.ToLowerInvariant();
     }
 
     public static IEnumerable<HidDevice> Find() =>
@@ -90,6 +110,7 @@ public sealed class DualSenseDevice : IDisposable
                 StateChanged?.Invoke(state);
             }
         }
+        Alive = false;
         if (_running) Disconnected?.Invoke();
     }
 
@@ -99,6 +120,11 @@ public sealed class DualSenseDevice : IDisposable
         _left = left; _right = right;
         SendOutput();
     }
+
+    private int _player = 1;
+
+    /// <summary>Shows the player number on the lights under the touchpad.</summary>
+    public void SetPlayer(int player) => _player = player; // sent with the next report
 
     public void SetLightbar(byte r, byte g, byte b)
     {
@@ -124,7 +150,7 @@ public sealed class DualSenseDevice : IDisposable
         {
             try
             {
-                var report = DualSenseProtocol.BuildOutput(Connection, _left, _right, _r, _g, _b, !_sentFirst, ref _btSeq, _trigL, _trigR);
+                var report = DualSenseProtocol.BuildOutput(Connection, _left, _right, _r, _g, _b, !_sentFirst, ref _btSeq, _trigL, _trigR, _player);
                 _stream.Write(report);
                 _sentFirst = true;
             }

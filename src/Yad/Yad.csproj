@@ -11,7 +11,7 @@
     <ApplicationIcon>Assets\yed.ico</ApplicationIcon>
     <Product>Yed</Product>
     <AssemblyTitle>Yed</AssemblyTitle>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="YadPreview" />
@@ -23,6 +23,7 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
     <PackageReference Include="HidSharp" Version="2.1.0" />
+    <PackageReference Include="Nefarius.Drivers.HidHide" Version="3.5.1" />
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
   </ItemGroup>
 </Project>

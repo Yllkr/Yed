@@ -83,7 +83,7 @@ public static class DualSenseProtocol
     /// </summary>
     public static byte[] BuildOutput(ConnectionKind kind, byte leftMotor, byte rightMotor,
         byte red, byte green, byte blue, bool firstReport, ref byte btSequence,
-        byte[]? leftTrigger = null, byte[]? rightTrigger = null)
+        byte[]? leftTrigger = null, byte[]? rightTrigger = null, int player = 1)
     {
         byte[] buf;
         int c;
@@ -122,7 +122,7 @@ public static class DualSenseProtocol
             buf[c + 38] = 0x02;          // valid_flag2: lightbar setup
             buf[c + 41] = 0x02;          // fade out the default blue light
         }
-        buf[c + 43] = 0x04;              // player 1: middle LED
+        buf[c + 43] = player switch { 1 => 0x04, 2 => 0x0A, 3 => 0x15, 4 => 0x1B, _ => 0x1F }; // same patterns as the PS5
         buf[c + 44] = red;
         buf[c + 45] = green;
         buf[c + 46] = blue;
